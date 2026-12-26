@@ -1,0 +1,20 @@
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local React = require(ReplicatedStorage.Packages.React)
+local ReactRoblox = require(ReplicatedStorage.Packages.ReactRoblox)
+
+local App = require(script.ui.App)
+
+local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+-- The root renders into a detached folder; the portal puts the ScreenGui in PlayerGui
+-- without React taking over PlayerGui's other children.
+local root = ReactRoblox.createRoot(Instance.new("Folder"))
+
+root:render(ReactRoblox.createPortal(
+	React.createElement("ScreenGui", { ResetOnSpawn = false }, {
+		App = React.createElement(App),
+	}),
+	playerGui
+))

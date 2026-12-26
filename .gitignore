@@ -1,0 +1,12 @@
+# Project place file
+/Chick-Anime-Roblox-Script.rbxlx
+
+# Roblox Studio lock files
+/*.rbxlx.lock
+/*.rbxl.lock
+
+sourcemap.json
+
+# Wally packages (restore with `wally install`)
+/Packages
+/ServerPackages
