@@ -8,6 +8,15 @@ Install the packages first:
 wally install
 ```
 
+## Developer console and top bar
+
+Cmdr provides the developer and admin command console. Add trusted Roblox user IDs
+to `src/server/AdminUserIds.luau`; no users are authorized by default. Press F2
+in-game to open the console. Server-side permission checks apply to every command.
+
+TopbarPlus is installed as `ReplicatedStorage.Packages.TopbarPlus` for future
+top-bar buttons. No buttons are created until your game needs them.
+
 To build the place from scratch, use:
 
 ```bash
