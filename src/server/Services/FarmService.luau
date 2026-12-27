@@ -1,10 +1,12 @@
 --!strict
 -- Gives each player one farm (ฟาร์ม) for as long as they are in the server.
--- The farms are built in Studio, not synced by Rojo: Workspace.Farms holds one child
--- per farm, each with a SpawnLocation somewhere inside (see the README).
+-- The map is made in Studio, not synced by Rojo: Workspace.Farms holds one empty farm
+-- per child, each with a SpawnLocation somewhere inside, and ServerStorage.FarmBuild
+-- is built on a farm while a player has it (see the README).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -15,6 +17,19 @@ local farms: { Instance } = {}
 local spawnOf: { [Instance]: SpawnLocation } = {}
 local farmOf: { [Player]: Instance } = {}
 local taken: { [Instance]: boolean } = {}
+local buildOf: { [Player]: Model } = {}
+local farmBuild: Model? = nil
+
+-- Puts a copy of FarmBuild on the farm, matching the two models' pivots.
+local function build(player: Player, farm: Instance)
+	if not farmBuild then
+		return
+	end
+	local copy = farmBuild:Clone()
+	copy:PivotTo((farm :: Model):GetPivot())
+	copy.Parent = farm
+	buildOf[player] = copy
+end
 
 -- Nil if the player has no farm.
 function FarmService.get(player: Player): Instance?
@@ -30,6 +45,7 @@ local function assign(player: Player)
 			taken[farm] = true
 			farmOf[player] = farm
 			player.RespawnLocation = spawnOf[farm]
+			build(player, farm)
 			-- The character can spawn before this runs: move it to the farm.
 			if player.Character then
 				task.spawn(player.LoadCharacterAsync, player)
@@ -46,9 +62,19 @@ local function release(player: Player)
 		farmOf[player] = nil
 		taken[farm] = nil
 	end
+	local copy = buildOf[player]
+	if copy then
+		buildOf[player] = nil
+		copy:Destroy()
+	end
 end
 
 function FarmService.init()
+	farmBuild = ServerStorage:FindFirstChild("FarmBuild") :: Model?
+	if not farmBuild then
+		warn("ServerStorage.FarmBuild is missing: farms will stay empty")
+	end
+
 	local folder = Workspace:FindFirstChild("Farms")
 	for _, farm in if folder then folder:GetChildren() else {} do
 		local spawn = farm:FindFirstChildWhichIsA("SpawnLocation", true) :: SpawnLocation?

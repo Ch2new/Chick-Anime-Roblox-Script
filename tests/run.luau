@@ -429,14 +429,36 @@ local function newFarm(name: string)
 	return {
 		Name = name,
 		spawn = spawn,
+		GetPivot = function()
+			return `pivot of {name}`
+		end,
 		FindFirstChildWhichIsA = function(_, className: string, recursive: boolean?)
 			return if className == "SpawnLocation" and recursive then spawn else nil
 		end,
 	}
 end
 
+-- ServerStorage.FarmBuild: what gets built on a farm. Records each copy made.
+local function newFarmBuild()
+	local copies = {} :: { any }
+	local template = {
+		Clone = function()
+			local copy = { destroyed = false } :: any
+			function copy.PivotTo(self, pivot)
+				self.pivot = pivot
+			end
+			function copy.Destroy(self)
+				self.destroyed = true
+			end
+			table.insert(copies, copy)
+			return copy
+		end,
+	}
+	return template, copies
+end
+
 -- Starts FarmService on a map with these farms; nil means no Farms folder.
-local function startFarms(farms: { any }?, playersAlreadyIn: { any }?)
+local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?)
 	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
 	function Players.GetPlayers()
 		return playersAlreadyIn or {}
@@ -448,6 +470,11 @@ local function startFarms(farms: { any }?, playersAlreadyIn: { any }?)
 	}
 	local service = newLoader(nil, {
 		Players = Players,
+		ServerStorage = {
+			FindFirstChild = function(_, name: string)
+				return if name == "FarmBuild" then farmBuild else nil
+			end,
+		},
 		Workspace = {
 			FindFirstChild = function(_, name: string)
 				return if name == "Farms" then folder else nil
@@ -495,6 +522,26 @@ test("a leaver's farm goes to the next player", function()
 	local newcomer = { Name = "newcomer" } :: any
 	Players.PlayerAdded:Fire(newcomer)
 	equal(service.get(newcomer).Name, "Farm3")
+end)
+
+test("a farm is built when a player gets it, and cleared when they leave", function()
+	local template, copies = newFarmBuild()
+	local farms = sixFarms()
+	local service, Players = startFarms(farms, nil, template)
+	equal(#copies, 0)
+
+	local player = { Name = "player" } :: any
+	Players.PlayerAdded:Fire(player)
+	equal(#copies, 1)
+	equal(copies[1].Parent, service.get(player))
+	equal(copies[1].pivot, "pivot of Farm1")
+
+	Players.PlayerRemoving:Fire(player)
+	equal(copies[1].destroyed, true)
+
+	Players.PlayerAdded:Fire({ Name = "newcomer" } :: any)
+	equal(#copies, 2)
+	equal(copies[2].destroyed, false)
 end)
 
 test("a player beyond the farms gets none", function()

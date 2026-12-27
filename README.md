@@ -16,8 +16,11 @@ team's published place, not in a place made by `rojo build`, which has no map.
 
 The server gives each player a farm from this layout:
 
-- A folder `Workspace.Farms` with 6 models, `Farm1` to `Farm6`.
+- A folder `Workspace.Farms` with 6 models, `Farm1` to `Farm6`: the empty farms.
 - Each model has a `SpawnLocation` somewhere inside, with `Neutral` on.
+- A model `ServerStorage.FarmBuild`: what is built on a farm when a player gets it, and
+  removed when they leave. The server moves its pivot onto the farm's pivot, so set both
+  with "Edit Pivot" at the same place relative to the farm.
 
 Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
 per farm.
