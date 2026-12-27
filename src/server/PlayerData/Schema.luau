@@ -11,18 +11,22 @@ export type Data = Types.PlayerData
 local VERSION = 1
 
 -- migrations[n] upgrades a version n save to version n + 1, in place.
--- New fields with a default only need adding to the template.
+-- A new field with a default only needs adding to the template, unless it is inside a
+-- chicken or an incubator: Reconcile does not reach those, so they need a migration.
 local migrations: { [number]: (data: any) -> () } = {}
 
 local Schema = {}
 
-function Schema.template(): Data
-	local incubators: { Types.Incubator } = {}
-	for slot = 1, Config.incubatorSlots do
-		incubators[slot] = { secondsRemaining = 0 }
+-- Gives a save made with a lower Config.incubatorSlots its new slots, which Reconcile
+-- does not do for arrays. Never removes a slot, since it may hold an egg.
+function Schema.addMissingIncubators(data: Data)
+	for slot = #data.incubators + 1, Config.incubatorSlots do
+		data.incubators[slot] = { secondsRemaining = 0 }
 	end
+end
 
-	return {
+function Schema.template(): Data
+	local data: Data = {
 		version = VERSION,
 		-- The starter chicken is granted in code. If it were in the template,
 		-- Reconcile would give it back to players who no longer have it.
@@ -31,8 +35,10 @@ function Schema.template(): Data
 		nextChickenId = 1,
 		chickens = {},
 		eggs = { Farm = {}, Shop = {} },
-		incubators = incubators,
+		incubators = {},
 	}
+	Schema.addMissingIncubators(data)
+	return data
 end
 
 -- Errors if the save can't be upgraded, so pass a copy if the original must survive.
