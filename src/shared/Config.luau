@@ -14,10 +14,10 @@ local Config = {
 	maxPlayersPerServer = 6, -- one farm each
 
 	-- A new player
-	startingCoins = 0,
+	startingMoney = 0,
 	startingChicken = { breed = "KhoLon" :: Types.Breed, rarity = "Common" :: Types.Rarity },
 
-	-- Income (one currency: coins)
+	-- Income (one currency: money)
 	layEggSeconds = 15, -- a Common layer
 	rarityOutputMultiplier = rarityOutputMultiplier,
 	eggSellPrice = 5,

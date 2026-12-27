@@ -3,13 +3,14 @@
 
 local ServerScriptService = game:GetService("ServerScriptService")
 
-local Cmdr = require(ServerScriptService.ServerPackages.Cmdr)
+-- Untyped: Cmdr's own types do not pass strict checks.
+local Cmdr = require(ServerScriptService.ServerPackages.Cmdr) :: any
 local adminUserIds = require(script.Parent.Parent.AdminUserIds)
 
 local CmdrService = {}
 
 function CmdrService.init()
-	Cmdr.Registry:RegisterHook("BeforeRun", function(context)
+	Cmdr.Registry:RegisterHook("BeforeRun", function(context): string?
 		if not adminUserIds[context.Executor.UserId] then
 			return "You do not have permission to run commands."
 		end

@@ -1,10 +1,11 @@
 --!strict
 -- The checks every client request passes before its handler runs. No Roblox APIs
--- beyond requiring the shared types; RequestService supplies them.
+-- beyond requiring modules; RequestService supplies them.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
+local runWithoutYield = require(script.Parent.runWithoutYield)
 
 type Reply = Types.Reply
 export type Handler = (player: any, ...any) -> (boolean, string?)
@@ -89,16 +90,11 @@ function RequestGate.run(
 	end
 
 	-- A handler that yields could be entered again before it finishes (and spend the
-	-- same coins twice), so it runs in its own thread and is stopped if it yields.
-	local thread = coroutine.create(handler)
-	local resumed, ok, reason = coroutine.resume(thread, player, ...)
-	if not resumed then
-		self.options.warn(`Request handler error: {ok}\n{debug.traceback(thread)}`)
-		return fail("ServerError")
-	end
-	if coroutine.status(thread) ~= "dead" then
-		self.options.warn(`Request handler yielded and was stopped\n{debug.traceback(thread)}`)
-		coroutine.close(thread)
+	-- same money twice), so it is stopped if it yields. That does not undo what it
+	-- already did: change player data in one PlayerDataService.update, as the last step.
+	local finished, ok, reason = runWithoutYield(handler, player, ...)
+	if not finished then
+		self.options.warn(`Request handler failed: {ok}`)
 		return fail("ServerError")
 	end
 

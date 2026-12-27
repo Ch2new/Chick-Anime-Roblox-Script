@@ -11,11 +11,30 @@ wally install
 ## Developer console and top bar
 
 Cmdr provides the developer and admin command console. Add trusted Roblox user IDs
-to `src/server/AdminUserIds.luau`; no users are authorized by default. Press F2
+to `src/server/AdminUserIds.luau`; only the users listed there are authorized. Press F2
 in-game to open the console. Server-side permission checks apply to every command.
 
 TopbarPlus is installed as `ReplicatedStorage.Packages.TopbarPlus` for future
 top-bar buttons. No buttons are created until your game needs them.
+
+## Player data
+
+Studio uses a mock store by default, so saves are lost when the test stops. To test
+leaving and rejoining, enable Studio access to API services in a published place, then
+set the boolean attribute `UseDevDataStore` to true on `ServerScriptService`. Studio then
+saves to `PlayerDataDev` and never touches live players' data.
+
+Admins can run `showdata`, `resetdata` and `addmoney` in the console.
+
+## Tests
+
+The server logic that does not need Studio is tested with Lune:
+
+```bash
+lune run tests/run.luau
+```
+
+## Building
 
 To build the place from scratch, use:
 

@@ -1,0 +1,251 @@
+-- Run from the repo root: lune run tests/run.luau
+
+local process = require("@lune/process")
+local task = require("@lune/task")
+local newLoader = require("./load")
+
+local failures = 0
+
+local function test(name: string, body: () -> ())
+	local passed, problem = pcall(body)
+	if not passed then
+		failures += 1
+	end
+	print(if passed then `ok    {name}` else `FAIL  {name}\n      {problem}`)
+end
+
+local function equal(actual: any, expected: any)
+	if actual ~= expected then
+		error(`expected {expected}, got {actual}`, 2)
+	end
+end
+
+local load = newLoader()
+local RequestGate = load("src/server/RequestGate")
+local PlayerSnapshot = load("src/server/PlayerSnapshot")
+local Schema = load("src/server/PlayerData/Schema")
+local Config = load("src/shared/Config")
+
+-- RequestGate
+
+local function newGate()
+	local state = { loaded = true, now = 0, warnings = {} :: { string } }
+	local gate = RequestGate.new({
+		isLoaded = function()
+			return state.loaded
+		end,
+		now = function()
+			return state.now
+		end,
+		burst = 2,
+		perSecond = 1,
+		warn = function(message)
+			table.insert(state.warnings, message)
+		end,
+	})
+	return gate, state
+end
+
+local function accept()
+	return true
+end
+
+test("gate passes the player and arguments, and returns the handler's reply", function()
+	local gate = newGate()
+	local reply = gate:run("player", { "number", "string" }, function(player, amount, name)
+		return false, `{player} {amount} {name}`
+	end, 5, "egg")
+	equal(reply.ok, false)
+	equal(reply.reason, "player 5 egg")
+end)
+
+test("gate rejects before the data is loaded, without using the allowance", function()
+	local gate, state = newGate()
+	state.loaded = false
+	for _ = 1, 5 do
+		equal(gate:run("player", {}, accept).reason, "NotLoaded")
+	end
+	state.loaded = true
+	equal(gate:run("player", {}, accept).ok, true)
+end)
+
+test("gate limits the rate per player and refills up to the burst", function()
+	local gate, state = newGate()
+	equal(gate:run("a", {}, accept).ok, true)
+	equal(gate:run("a", {}, accept).ok, true)
+	equal(gate:run("a", {}, accept).reason, "RateLimited")
+	equal(gate:run("b", {}, accept).ok, true)
+	state.now = 1
+	equal(gate:run("a", {}, accept).ok, true)
+	equal(gate:run("a", {}, accept).reason, "RateLimited")
+	state.now = 100
+	equal(gate:run("a", {}, accept).ok, true)
+	equal(gate:run("a", {}, accept).ok, true)
+	equal(gate:run("a", {}, accept).reason, "RateLimited")
+end)
+
+test("gate rejects bad arguments without calling the handler", function()
+	local cases: { { n: number, [number]: any } } = {
+		table.pack(),
+		table.pack(nil),
+		table.pack("1"),
+		table.pack(1, 2),
+		table.pack(1, nil),
+		table.pack(0 / 0),
+		table.pack(math.huge),
+		table.pack(-math.huge),
+	}
+	for index, case in cases do
+		local gate = newGate()
+		local called = false
+		local reply = gate:run("player", { "number" }, function()
+			called = true
+			return true
+		end, table.unpack(case, 1, case.n))
+		if reply.reason ~= "BadArguments" or called then
+			error(`case {index} was accepted`)
+		end
+	end
+end)
+
+test("gate reports a handler that errors", function()
+	local gate, state = newGate()
+	local reply = gate:run("player", {}, function()
+		error("broken")
+	end)
+	equal(reply.reason, "ServerError")
+	equal(#state.warnings, 1)
+	assert(state.warnings[1]:find("broken"), "the warning should include the error")
+end)
+
+test("gate stops a handler that yields", function()
+	local gate, state = newGate()
+	local resumed = false
+	local reply = gate:run("player", {}, function()
+		coroutine.yield()
+		resumed = true
+		return true
+	end)
+	equal(reply.reason, "ServerError")
+	equal(#state.warnings, 1)
+	task.wait()
+	equal(resumed, false)
+end)
+
+-- Schema
+
+test("a new save has the starter once, with numbers from Config", function()
+	local data = Schema.template()
+	Schema.grantStarter(data)
+	Schema.grantStarter(data)
+	equal(data.money, Config.startingMoney)
+	equal(#data.incubators, Config.incubatorSlots)
+	equal(data.chickens["1"].breed, Config.startingChicken.breed)
+	equal(data.chickens["1"].secondsUntilEgg, Config.layEggSeconds)
+	equal(data.chickens["2"], nil)
+end)
+
+-- PlayerSnapshot
+
+test("snapshot adds breeds together and hides them", function()
+	local data = Schema.template()
+	data.eggs.Shop = { KhoLon = { Common = 2 }, Mangosteen = { Common = 1, Uncommon = 4 } }
+	data.incubators[1] = {
+		egg = { breed = "Mangosteen", rarity = "Uncommon", origin = "Shop" },
+		secondsRemaining = 9,
+	}
+	local snapshot = PlayerSnapshot.from(data)
+	equal(snapshot.eggs.Shop.Common, 3)
+	equal(snapshot.eggs.Shop.Uncommon, 4)
+	equal(snapshot.eggs.Shop.Mangosteen, nil)
+	equal(snapshot.incubators[1].egg.rarity, "Uncommon")
+	equal(snapshot.incubators[1].egg.breed, nil)
+	equal(snapshot.incubators[1].secondsRemaining, 9)
+end)
+
+-- PlayerDataService
+
+local function newService()
+	local state = { data = Schema.template(), sent = {} :: { any } }
+	local service = newLoader({
+		["src/server/PlayerData"] = {
+			get = function()
+				return state.data
+			end,
+		},
+		["src/shared/Remotes"] = {
+			fireClient = function(_name, _player, snapshot)
+				table.insert(state.sent, snapshot)
+			end,
+		},
+	})("src/server/Services/PlayerDataService")
+	return service, state
+end
+
+test("update keeps the saved table and sends the result", function()
+	local service, state = newService()
+	local saved = state.data
+	equal(service.update("player", function(data)
+		data.money = 7
+		data.eggs.Shop.KhoLon = { Common = 1 }
+		return true
+	end), true)
+	equal(state.data, saved)
+	equal(saved.money, 7)
+	equal(saved.eggs.Shop.KhoLon.Common, 1)
+	equal(#state.sent, 1)
+	equal(state.sent[1].money, 7)
+end)
+
+test("update changes nothing if the change is refused, errors or yields", function()
+	local endings: { [string]: () -> boolean } = {
+		refused = function()
+			return false
+		end,
+		errors = function()
+			error("broken")
+		end,
+		yields = function()
+			coroutine.yield()
+			return true
+		end,
+	}
+	for name, ending in endings do
+		local service, state = newService()
+		local finished, result = pcall(service.update, "player", function(data)
+			data.money = 7
+			data.eggs.Shop.KhoLon = { Common = 1 }
+			return ending()
+		end)
+		equal(finished, name == "refused")
+		if finished then
+			equal(result, false)
+		end
+		equal(state.data.money, Config.startingMoney)
+		equal(state.data.eggs.Shop.KhoLon, nil)
+		equal(#state.sent, 0)
+	end
+end)
+
+test("changes are refused once the save session has ended", function()
+	local service, state = newService()
+	state.data = nil :: any
+	equal(service.isLoaded("player"), false)
+	equal(service.addMoney("player", 5), false)
+	equal(#state.sent, 0)
+end)
+
+test("addMoney only accepts whole numbers above zero", function()
+	local service, state = newService()
+	for _, amount in { 0, -1, 1.5, 0 / 0, math.huge, -math.huge } do
+		equal(service.addMoney("player", amount), false)
+	end
+	equal(#state.sent, 0)
+	equal(service.addMoney("player", 10), true)
+	equal(state.data.money, Config.startingMoney + 10)
+end)
+
+if failures > 0 then
+	print(`{failures} failed`)
+	process.exit(1)
+end

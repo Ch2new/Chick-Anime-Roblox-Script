@@ -1,85 +1,77 @@
 --!strict
--- The only owner of player data. It is held in memory; issue #3 saves it by
--- replacing loadData and releaseData with ProfileStore.
+-- How services read and change player data. PlayerData owns loading and saving; this
+-- adds all-or-nothing changes and keeps the client up to date.
 
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 local PlayerData = require(script.Parent.Parent.PlayerData)
-
-local records: { [Player]: Types.PlayerData } = {}
-
-local function newId(): string
-	return HttpService:GenerateGUID(false)
-end
-
-local function loadData(_player: Player): Types.PlayerData
-	return PlayerData.new(newId)
-end
-
-local function releaseData(_player: Player, _data: Types.PlayerData) end
+local PlayerSnapshot = require(script.Parent.Parent.PlayerSnapshot)
+local deepCopy = require(script.Parent.Parent.deepCopy)
+local runWithoutYield = require(script.Parent.Parent.runWithoutYield)
 
 local PlayerDataService = {}
 
+-- False before the data loads and as soon as the save session ends, even if the
+-- player is still in the game.
 function PlayerDataService.isLoaded(player: Player): boolean
-	return records[player] ~= nil
+	return PlayerData.get(player) ~= nil
 end
 
-function PlayerDataService.send(player: Player)
-	local data = records[player]
-	if data then
-		Remotes.fireClient("PlayerData", player, PlayerData.toSnapshot(data))
-	end
+local function send(player: Player, data: Types.PlayerData)
+	Remotes.fireClient("PlayerData", player, PlayerSnapshot.from(data))
 end
 
--- `change` must not yield, and returns false if it changed nothing. Returns false
--- in that case, or if the player's data is not loaded.
+-- Applies `change` to a copy, and keeps the result only if it returns true. If it
+-- returns false, nothing changes and this returns false; it also returns false if the
+-- data is not loaded. If it errors or yields, nothing changes and this errors.
+-- Put everything that must happen together (take money, add an egg) in one `change`,
+-- and do not call update for the same player inside it.
 function PlayerDataService.update(player: Player, change: (data: Types.PlayerData) -> boolean): boolean
-	local data = records[player]
-	if not data or not change(data) then
+	local data = PlayerData.get(player)
+	if not data then
 		return false
 	end
-	PlayerDataService.send(player)
+
+	local draft: Types.PlayerData = deepCopy(data)
+	local finished, result = runWithoutYield(change, draft)
+	if not finished then
+		error(`Player data change failed: {result}`)
+	end
+	if result ~= true then
+		return false
+	end
+
+	-- In place, because the save session holds this table.
+	local target = data :: any
+	table.clear(target)
+	for key, value in draft :: any do
+		target[key] = value
+	end
+	send(player, data)
 	return true
 end
 
--- Returns false if the amount was rejected or the data is not loaded.
-function PlayerDataService.addCoins(player: Player, amount: number): boolean
+-- Only adds: returns false if the amount is not a whole number above zero, or the
+-- data is not loaded.
+function PlayerDataService.addMoney(player: Player, amount: number): boolean
+	-- NaN and infinity give NaN here, which is not 0 either.
+	if amount % 1 ~= 0 or amount <= 0 then
+		return false
+	end
 	return PlayerDataService.update(player, function(data: Types.PlayerData)
-		return PlayerData.addCoins(data, amount)
+		data.money += amount
+		return true
 	end)
 end
 
-local function onPlayerAdded(player: Player)
-	local data = loadData(player)
-	-- Loading may yield once it reads a DataStore; the player can leave meanwhile.
-	if player.Parent ~= Players then
-		releaseData(player, data)
-		return
-	end
-	records[player] = data
-	PlayerDataService.send(player)
+function PlayerDataService.init()
+	PlayerData.loaded:Connect(send)
 end
-
-local function onPlayerRemoving(player: Player)
-	local data = records[player]
-	if data then
-		records[player] = nil
-		releaseData(player, data)
-	end
-end
-
-function PlayerDataService.init() end
 
 function PlayerDataService.start()
-	Players.PlayerAdded:Connect(onPlayerAdded)
-	Players.PlayerRemoving:Connect(onPlayerRemoving)
-	for _, player in Players:GetPlayers() do
-		task.spawn(onPlayerAdded, player)
-	end
+	PlayerData.start()
 end
 
 return PlayerDataService

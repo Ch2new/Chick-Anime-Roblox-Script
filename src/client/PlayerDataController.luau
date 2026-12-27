@@ -14,6 +14,7 @@ local listeners: { [Listener]: true } = {}
 
 local PlayerDataController = {}
 
+-- Data sent before this runs is not lost: Roblox queues it until a handler connects.
 function PlayerDataController.start()
 	Remotes.onEvent("PlayerData", function(snapshot: Types.PlayerDataSnapshot)
 		latest = snapshot
@@ -21,9 +22,6 @@ function PlayerDataController.start()
 			task.spawn(listener, snapshot)
 		end
 	end)
-	-- In case the data was sent before this client was listening. If it is not
-	-- loaded yet, the server sends it when it is.
-	task.spawn(Remotes.invoke, "SyncPlayerData")
 end
 
 -- Calls `listener` with the current data, if any, and on every change.
