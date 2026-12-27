@@ -145,6 +145,182 @@ test("a new save has the starter once, with numbers from Config", function()
 	equal(data.chickens["2"], nil)
 end)
 
+test("an old save gets the incubators added to Config, and keeps the rest", function()
+	local raised = table.clone(Config)
+	raised.incubatorSlots = 3
+	local NewSchema = newLoader({ ["src/shared/Config"] = raised })("src/server/PlayerData/Schema")
+	local data = Schema.template()
+	local egg = { breed = "KhoLon", rarity = "Common", origin = "Shop" }
+	data.incubators = { { egg = egg, secondsRemaining = 9 } }
+	NewSchema.addMissingIncubators(data)
+	equal(#data.incubators, 3)
+	equal(data.incubators[1].egg, egg)
+	equal(data.incubators[1].secondsRemaining, 9)
+	equal(data.incubators[3].secondsRemaining, 0)
+	-- Back to fewer slots: nothing is removed.
+	Schema.addMissingIncubators(data)
+	equal(#data.incubators, 3)
+end)
+
+-- PlayerData
+
+local function newSignal()
+	local listeners = {}
+	return {
+		Connect = function(_, listener)
+			table.insert(listeners, listener)
+		end,
+		Fire = function(_, ...)
+			for _, listener in listeners do
+				listener(...)
+			end
+		end,
+	}
+end
+
+local function newProfile(data: any)
+	local profile = { Data = data, active = true, OnSessionEnd = newSignal() }
+	function profile.IsActive(self)
+		return self.active
+	end
+	function profile.EndSession(self)
+		if self.active then
+			self.active = false
+			self.OnSessionEnd:Fire()
+		end
+	end
+	function profile.Reconcile() end
+	function profile.AddUserId() end
+	return profile
+end
+
+-- Starts PlayerData with one player in the game. `startSession` stands in for
+-- ProfileStore's StartSessionAsync.
+local function joinGame(startSession: (cancel: () -> boolean, state: any) -> any)
+	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
+	local state = { now = 0, kicks = 0, loaded = 0, Players = Players }
+	local player = { UserId = 1, Parent = Players :: any }
+	function player.Kick()
+		state.kicks += 1
+	end
+	function Players.GetPlayers()
+		return { player }
+	end
+
+	local store = {
+		StartSessionAsync = function(_, _key, params)
+			return startSession(params.Cancel, state)
+		end,
+	}
+	local PlayerData = newLoader({
+		["ServerPackages/ProfileStore"] = {
+			New = function()
+				return store
+			end,
+		},
+		["Packages/Signal"] = { new = newSignal },
+	}, {
+		Players = Players,
+		RunService = {
+			IsStudio = function()
+				return false
+			end,
+		},
+	}, function()
+		return state.now
+	end)("src/server/PlayerData")
+	PlayerData.loaded:Connect(function()
+		state.loaded += 1
+	end)
+	PlayerData.start()
+	return PlayerData, player, state
+end
+
+test("a load that keeps failing stops after two minutes and kicks the player", function()
+	local PlayerData, player, state = joinGame(function(cancel, state)
+		while not cancel() do
+			state.now += 1
+			assert(state.now < 1000, "the load never gives up")
+		end
+		return nil
+	end)
+	equal(state.now, 120)
+	equal(state.kicks, 1)
+	equal(state.loaded, 0)
+	equal(PlayerData.get(player), nil)
+end)
+
+test("a load is cancelled when the player leaves", function()
+	local cancelled = false
+	joinGame(function(cancel, state)
+		equal(cancel(), false)
+		state.Players.GetPlayers()[1].Parent = nil
+		cancelled = cancel()
+		return nil
+	end)
+	equal(cancelled, true)
+end)
+
+test("a loaded player gets the starter, and is kicked when the session ends", function()
+	local profile = newProfile(Schema.template())
+	local PlayerData, player, state = joinGame(function()
+		return profile
+	end)
+	equal(state.loaded, 1)
+	equal(state.kicks, 0)
+	equal(PlayerData.get(player).chickens["1"].breed, Config.startingChicken.breed)
+	profile:EndSession()
+	equal(PlayerData.get(player), nil)
+	equal(state.kicks, 1)
+end)
+
+test("loading adds missing incubators", function()
+	local data = Schema.template()
+	data.incubators = {}
+	local PlayerData, player = joinGame(function()
+		return newProfile(data)
+	end)
+	equal(#PlayerData.get(player).incubators, Config.incubatorSlots)
+end)
+
+test("a save that can't be migrated is left as it was, and the player is kicked", function()
+	local data = Schema.template()
+	data.version = 999
+	local profile = newProfile(data)
+	local PlayerData, player, state = joinGame(function()
+		return profile
+	end)
+	equal(profile.Data, data)
+	equal(data.starterGranted, false)
+	equal(profile.active, false)
+	equal(state.kicks, 1)
+	equal(PlayerData.get(player), nil)
+end)
+
+test("a session lost before loading finishes kicks the player", function()
+	local profile = newProfile(Schema.template())
+	profile.active = false
+	local PlayerData, player, state = joinGame(function()
+		return profile
+	end)
+	equal(state.kicks, 1)
+	equal(state.loaded, 0)
+	equal(PlayerData.get(player), nil)
+end)
+
+test("reset replaces the save with a new one and kicks the player", function()
+	local data = Schema.template()
+	data.money = 50
+	local profile = newProfile(data)
+	local PlayerData, player, state = joinGame(function()
+		return profile
+	end)
+	equal(PlayerData.reset(player), true)
+	equal(profile.Data.money, Config.startingMoney)
+	equal(profile.Data.starterGranted, true)
+	equal(state.kicks, 1)
+end)
+
 -- PlayerSnapshot
 
 test("snapshot adds breeds together and hides them", function()

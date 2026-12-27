@@ -3,10 +3,11 @@
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
+local task = require("@lune/task")
 
 local ROOTS = {
-	ReplicatedStorage = { Shared = "src/shared" },
-	ServerScriptService = { Server = "src/server" },
+	ReplicatedStorage = { Shared = "src/shared", Packages = "Packages" },
+	ServerScriptService = { Server = "src/server", ServerPackages = "ServerPackages" },
 }
 
 local pathOf: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
@@ -24,20 +25,28 @@ local function node(path: string): any
 	return proxy
 end
 
-local game = {
-	GetService = function(_, name: string)
-		local service = {}
-		for child, path in ROOTS[name] or {} do
-			service[child] = node(path)
-		end
-		return service
-	end,
-}
-
 -- Returns a function that loads a module by path without its extension. Modules are
--- cached per loader. `fakes` maps such paths to what to return instead.
-return function(fakes: { [string]: any }?): (path: string) -> any
+-- cached per loader. `fakes` maps such paths to what to return instead, `services` maps
+-- service names to fakes, and `clock` replaces os.clock.
+return function(
+	fakes: { [string]: any }?,
+	services: { [string]: any }?,
+	clock: (() -> number)?
+): (path: string) -> any
 	local cache: { [string]: { value: any } } = {}
+
+	local game = {
+		GetService = function(_, name: string)
+			if services and services[name] then
+				return services[name]
+			end
+			local service = {}
+			for child, path in ROOTS[name] or {} do
+				service[child] = node(path)
+			end
+			return service
+		end,
+	}
 
 	local function load(path: string): any
 		if fakes and fakes[path] ~= nil then
@@ -49,6 +58,8 @@ return function(fakes: { [string]: any }?): (path: string) -> any
 				debugName = file,
 				environment = {
 					game = game,
+					task = task,
+					os = { clock = clock or os.clock, time = os.time },
 					script = node(path),
 					require = function(target: any)
 						return load(pathOf[target])

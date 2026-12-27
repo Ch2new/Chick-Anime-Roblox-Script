@@ -19,6 +19,9 @@ local DEV_STORE = "PlayerDataDev"
 -- Set this attribute to true on ServerScriptService to keep saves between Studio tests.
 local DEV_STORE_ATTRIBUTE = "UseDevDataStore"
 
+-- ProfileStore drops its own time limit when given a Cancel function, so load() sets one.
+local LOAD_TIMEOUT_SECONDS = 120
+
 local LOAD_FAILED_MESSAGE = "โหลดข้อมูลฟาร์มไม่สำเร็จ ลองเข้าเกมใหม่อีกครั้งนะ"
 local SESSION_ENDED_MESSAGE = "การเชื่อมต่อข้อมูลฟาร์มหลุด ลองเข้าเกมใหม่อีกครั้งนะ"
 local RESET_MESSAGE = "รีเซ็ตข้อมูลแล้ว เข้าเกมใหม่ได้เลย"
@@ -26,7 +29,7 @@ local RESET_MESSAGE = "รีเซ็ตข้อมูลแล้ว เข�
 local PlayerData = {}
 
 -- Fires with (player, data) once a player's data is ready. Players who loaded before
--- you connected are not replayed; use waitFor() for those.
+-- you connected are not replayed; use get() for those.
 PlayerData.loaded = Signal.new()
 
 local started = false
@@ -48,9 +51,10 @@ local function isInGame(player: Player): boolean
 end
 
 local function load(store: any, player: Player)
+	local deadline = os.clock() + LOAD_TIMEOUT_SECONDS
 	local profile = store:StartSessionAsync(tostring(player.UserId), {
 		Cancel = function()
-			return not isInGame(player)
+			return not isInGame(player) or os.clock() >= deadline
 		end,
 	})
 
@@ -71,6 +75,7 @@ local function load(store: any, player: Player)
 
 	profile.Data = data
 	profile:Reconcile()
+	Schema.addMissingIncubators(data)
 	profile:AddUserId(player.UserId)
 	Schema.grantStarter(data)
 
@@ -122,16 +127,6 @@ function PlayerData.get(player: Player): Data?
 		return profile.Data
 	end
 	return nil
-end
-
--- Yields until the data has loaded. Returns nil if the player leaves first.
-function PlayerData.waitFor(player: Player): Data?
-	local data = PlayerData.get(player)
-	while not data and isInGame(player) do
-		task.wait()
-		data = PlayerData.get(player)
-	end
-	return data
 end
 
 -- Wipes the save and kicks the player, so every service starts over from the new data.
