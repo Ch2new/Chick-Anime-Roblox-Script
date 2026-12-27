@@ -8,6 +8,26 @@ Install the packages first:
 wally install
 ```
 
+## The map
+
+The map is built in Roblox Studio and saved in the place file. Rojo syncs code only: it
+does not manage `Workspace` or `Lighting`, so it never overwrites the map. Work in the
+team's published place, not in a place made by `rojo build`, which has no map.
+
+The server gives each player a farm from this layout:
+
+- A folder `Workspace.Farms` with 6 models, `Farm1` to `Farm6`.
+- Each model has a `SpawnLocation` somewhere inside, with `Neutral` on.
+
+Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
+per farm.
+
+For plain placeholder farms, run this once in the Studio command bar, then save:
+
+```lua
+local folder = Instance.new("Folder") folder.Name = "Farms" for i = 1, 6 do local farm = Instance.new("Model") farm.Name = "Farm" .. i local ground = Instance.new("Part") ground.Name = "Ground" ground.Anchored = true ground.Size = Vector3.new(60, 1, 60) ground.Position = Vector3.new((i - 1) % 3 * 70, 0.5, math.floor((i - 1) / 3) * 70) ground.Parent = farm local spawn = Instance.new("SpawnLocation") spawn.Anchored = true spawn.Size = Vector3.new(6, 1, 6) spawn.Position = ground.Position + Vector3.new(0, 1, 0) spawn.Parent = farm farm.Parent = folder end folder.Parent = workspace
+```
+
 ## Developer console and top bar
 
 Cmdr provides the developer and admin command console. Add trusted Roblox user IDs
@@ -36,7 +56,7 @@ lune run tests/run.luau
 
 ## Building
 
-To build the place from scratch, use:
+To build a code-only place from scratch, use:
 
 ```bash
 rojo build -o "Chick-Anime-Roblox-Script.rbxlx"
