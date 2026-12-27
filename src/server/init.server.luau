@@ -5,7 +5,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-local services = {
+type Service = { init: () -> (), start: () -> () }
+
+local services: { Service } = {
 	require(script.Services.PlayerDataService),
 	require(script.Services.RequestService),
 	require(script.Services.CmdrService),

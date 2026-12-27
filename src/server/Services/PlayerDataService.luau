@@ -28,11 +28,6 @@ function PlayerDataService.isLoaded(player: Player): boolean
 	return records[player] ~= nil
 end
 
--- For reading. Change data through update, so the client hears about it.
-function PlayerDataService.get(player: Player): Types.PlayerData?
-	return records[player]
-end
-
 function PlayerDataService.send(player: Player)
 	local data = records[player]
 	if data then
@@ -49,6 +44,13 @@ function PlayerDataService.update(player: Player, change: (data: Types.PlayerDat
 	end
 	PlayerDataService.send(player)
 	return true
+end
+
+-- Returns false if the amount was rejected or the data is not loaded.
+function PlayerDataService.addCoins(player: Player, amount: number): boolean
+	return PlayerDataService.update(player, function(data: Types.PlayerData)
+		return PlayerData.addCoins(data, amount)
+	end)
 end
 
 local function onPlayerAdded(player: Player)

@@ -26,7 +26,7 @@ local gate = RequestGate.new({
 local RequestService = {}
 
 -- `name` must be declared in Remotes. The handler must not yield.
-function RequestService.handle(name: string, handler: RequestGate.Handler)
+function RequestService.handle(name: Remotes.RequestName, handler: RequestGate.Handler)
 	local declaration = assert(Remotes.requests[name], `Undeclared request {name}`)
 	Remotes.onRequest(name, function(player: Player, ...: any)
 		return gate:run(player, declaration.args, handler, ...)
@@ -34,9 +34,9 @@ function RequestService.handle(name: string, handler: RequestGate.Handler)
 end
 
 function RequestService.init()
-	RequestService.handle("SyncPlayerData", function(player: Player)
+	RequestService.handle("SyncPlayerData", function(player: Player): (boolean, string?)
 		PlayerDataService.send(player)
-		return true
+		return true, nil
 	end)
 end
 

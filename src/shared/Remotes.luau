@@ -11,14 +11,17 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local FOLDER_NAME = "Remotes"
 
+export type RequestName = "SyncPlayerData" | "DebugAddCoins"
+export type EventName = "PlayerData"
+
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
-local requests: { [string]: { args: { string } } } = {
+local requests: { [RequestName]: { args: { string } } } = {
 	SyncPlayerData = { args = {} }, -- ask for the player data event to be sent again
 	DebugAddCoins = { args = { "number" } }, -- works in Studio only
 }
 
-local events = {
-	"PlayerData", -- (snapshot: Types.PlayerDataSnapshot)
+local events: { [EventName]: true } = {
+	PlayerData = true, -- (snapshot: Types.PlayerDataSnapshot)
 }
 
 local Remotes = {}
@@ -39,7 +42,7 @@ function Remotes.setup()
 		remote.Name = name
 		remote.Parent = folder
 	end
-	for _, name in events do
+	for name in events do
 		local remote = Instance.new("RemoteEvent")
 		remote.Name = name
 		remote.Parent = folder
@@ -48,20 +51,21 @@ function Remotes.setup()
 end
 
 -- Server. Use RequestService.handle, which checks the request first.
-function Remotes.onRequest(name: string, callback: (player: Player, ...any) -> Types.Reply)
+function Remotes.onRequest(name: RequestName, callback: (player: Player, ...any) -> Types.Reply)
 	assert(requests[name], `Undeclared request {name}`)
 	local remote = find(name) :: RemoteFunction
 	remote.OnServerInvoke = callback
 end
 
 -- Server
-function Remotes.fireClient(name: string, player: Player, ...: any)
+function Remotes.fireClient(name: EventName, player: Player, ...: any)
+	assert(events[name], `Undeclared event {name}`)
 	local remote = find(name) :: RemoteEvent
 	remote:FireClient(player, ...)
 end
 
 -- Client. Yields until the server replies.
-function Remotes.invoke(name: string, ...: any): Types.Reply
+function Remotes.invoke(name: RequestName, ...: any): Types.Reply
 	assert(requests[name], `Undeclared request {name}`)
 	local remote = find(name) :: RemoteFunction
 	local sent, reply = pcall(remote.InvokeServer, remote, ...)
@@ -72,7 +76,8 @@ function Remotes.invoke(name: string, ...: any): Types.Reply
 end
 
 -- Client
-function Remotes.onEvent(name: string, callback: (...any) -> ()): RBXScriptConnection
+function Remotes.onEvent(name: EventName, callback: (...any) -> ()): RBXScriptConnection
+	assert(events[name], `Undeclared event {name}`)
 	local remote = find(name) :: RemoteEvent
 	return remote.OnClientEvent:Connect(callback)
 end

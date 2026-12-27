@@ -44,15 +44,14 @@ function PlayerData.toSnapshot(data: Types.PlayerData): Types.PlayerDataSnapshot
 	}
 end
 
--- A negative amount takes coins away. Changes nothing and returns false if the
--- result would not be a whole number of coins, zero or more.
+-- Only adds: changes nothing and returns false unless the amount is a whole
+-- number above zero.
 function PlayerData.addCoins(data: Types.PlayerData, amount: number): boolean
-	local coins = data.coins + amount
 	-- NaN and infinity give NaN here, which is not 0 either.
-	if amount % 1 ~= 0 or coins < 0 then
+	if amount % 1 ~= 0 or amount <= 0 then
 		return false
 	end
-	data.coins = coins
+	data.coins += amount
 	return true
 end
 

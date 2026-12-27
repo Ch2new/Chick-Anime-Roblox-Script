@@ -1,8 +1,12 @@
 --!strict
 -- The checks every client request passes before its handler runs. No Roblox APIs
--- here; RequestService supplies them.
+-- beyond requiring the shared types; RequestService supplies them.
 
-export type Reply = { ok: boolean, reason: string? }
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Types = require(ReplicatedStorage.Shared.Types)
+
+type Reply = Types.Reply
 export type Handler = (player: any, ...any) -> (boolean, string?)
 
 type Options = {

@@ -2,7 +2,7 @@
 return {
 	Name = "add-coins",
 	Aliases = {},
-	Description = "Adds coins to a player. A negative amount takes them away.",
+	Description = "Adds test coins to a player.",
 	Group = "Admin",
 	Args = {
 		{
@@ -13,7 +13,7 @@ return {
 		{
 			Type = "integer",
 			Name = "amount",
-			Description = "How many coins.",
+			Description = "How many coins, at least 1.",
 		},
 	},
 }
