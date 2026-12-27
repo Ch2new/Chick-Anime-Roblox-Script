@@ -1,12 +1,24 @@
-local ServerScriptService = game:GetService("ServerScriptService")
+--!strict
+-- Starts the services: every init() first, then every start(), in this order.
 
-local Cmdr = require(ServerScriptService.ServerPackages.Cmdr)
-local adminUserIds = require(script.AdminUserIds)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-Cmdr.Registry:RegisterHook("BeforeRun", function(context)
-	if not adminUserIds[context.Executor.UserId] then
-		return "You do not have permission to run commands."
-	end
-end)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-Cmdr.Registry:RegisterDefaultCommands()
+type Service = { init: () -> (), start: () -> () }
+
+local services: { Service } = {
+	require(script.Services.PlayerDataService),
+	require(script.Services.RequestService),
+	require(script.Services.CmdrService),
+	require(script.Services.DebugService),
+}
+
+Remotes.setup()
+
+for _, service in services do
+	service.init()
+end
+for _, service in services do
+	service.start()
+end
