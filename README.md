@@ -17,6 +17,17 @@ in-game to open the console. Server-side permission checks apply to every comman
 TopbarPlus is installed as `ReplicatedStorage.Packages.TopbarPlus` for future
 top-bar buttons. No buttons are created until your game needs them.
 
+## Player data
+
+Studio uses a mock store by default, so saves are lost when the test stops. To test
+leaving and rejoining, enable Studio access to API services in a published place, then
+set the boolean attribute `UseDevDataStore` to true on `ServerScriptService`. Studio then
+saves to `PlayerDataDev` and never touches live players' data.
+
+Admins can run `showdata`, `resetdata` and `addmoney` in the console.
+
+## Building
+
 To build the place from scratch, use:
 
 ```bash
