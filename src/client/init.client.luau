@@ -1,10 +1,14 @@
+--!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local React = require(ReplicatedStorage.Packages.React)
 local ReactRoblox = require(ReplicatedStorage.Packages.ReactRoblox)
 
+local PlayerDataController = require(script.PlayerDataController)
 local App = require(script.ui.App)
+
+PlayerDataController.start()
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
