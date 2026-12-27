@@ -25,38 +25,6 @@ The server gives each player a farm from this layout:
 Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
 per farm.
 
-For plain placeholder farms, run this once in the Studio command bar, then save:
-
-```lua
-local folder = Instance.new("Folder") folder.Name = "Farms" for i = 1, 6 do local farm = Instance.new("Model") farm.Name = "Farm" .. i local ground = Instance.new("Part") ground.Name = "Ground" ground.Anchored = true ground.Size = Vector3.new(60, 1, 60) ground.Position = Vector3.new((i - 1) % 3 * 70, 0.5, math.floor((i - 1) / 3) * 70) ground.Parent = farm local spawn = Instance.new("SpawnLocation") spawn.Anchored = true spawn.Size = Vector3.new(6, 1, 6) spawn.Position = ground.Position + Vector3.new(0, 1, 0) spawn.Parent = farm farm.Parent = folder end folder.Parent = workspace
-```
-
-## Developer console and top bar
-
-Cmdr provides the developer and admin command console. Add trusted Roblox user IDs
-to `src/server/AdminUserIds.luau`; only the users listed there are authorized. Press F2
-in-game to open the console. Server-side permission checks apply to every command.
-
-TopbarPlus is installed as `ReplicatedStorage.Packages.TopbarPlus` for future
-top-bar buttons. No buttons are created until your game needs them.
-
-## Player data
-
-Studio uses a mock store by default, so saves are lost when the test stops. To test
-leaving and rejoining, enable Studio access to API services in a published place, then
-set the boolean attribute `UseDevDataStore` to true on `ServerScriptService`. Studio then
-saves to `PlayerDataDev` and never touches live players' data.
-
-Admins can run `showdata`, `resetdata` and `addmoney` in the console.
-
-## Tests
-
-The server logic that does not need Studio is tested with Lune:
-
-```bash
-lune run tests/run.luau
-```
-
 ## Building
 
 To build a code-only place from scratch, use:
