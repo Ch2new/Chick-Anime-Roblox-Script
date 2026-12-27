@@ -425,7 +425,7 @@ end)
 
 -- A farm in the map: a model with a SpawnLocation somewhere inside.
 local function newFarm(name: string)
-	local spawn = { farm = name }
+	local spawn = { farm = name, Neutral = true, Enabled = true }
 	return {
 		Name = name,
 		spawn = spawn,
@@ -492,9 +492,9 @@ test("a leaver's farm goes to the next player", function()
 	Players.PlayerRemoving:Fire(players[3])
 	equal(service.get(players[3]), nil)
 
-	local next = { Name = "next" } :: any
-	Players.PlayerAdded:Fire(next)
-	equal(service.get(next).Name, "Farm3")
+	local newcomer = { Name = "newcomer" } :: any
+	Players.PlayerAdded:Fire(newcomer)
+	equal(service.get(newcomer).Name, "Farm3")
 end)
 
 test("a player beyond the farms gets none", function()
