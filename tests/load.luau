@@ -27,22 +27,21 @@ end
 
 -- Returns a function that loads a module by path without its extension. Modules are
 -- cached per loader. `fakes` maps such paths to what to return instead, `services` maps
--- service names to fakes, and `clock` replaces os.clock.
+-- service names to fakes, `clock` replaces os.clock, and `globals` replaces other globals.
 return function(
 	fakes: { [string]: any }?,
 	services: { [string]: any }?,
-	clock: (() -> number)?
+	clock: (() -> number)?,
+	globals: { [string]: any }?
 ): (path: string) -> any
 	local cache: { [string]: { value: any } } = {}
 
 	local game = {
 		GetService = function(_, name: string)
-			if services and services[name] then
-				return services[name]
-			end
-			local service = {}
+			-- A faked service still leads to the source files under it.
+			local service = services and services[name] or {}
 			for child, path in ROOTS[name] or {} do
-				service[child] = node(path)
+				service[child] = service[child] or node(path)
 			end
 			return service
 		end,
@@ -54,17 +53,27 @@ return function(
 		end
 		if not cache[path] then
 			local file = if fs.isFile(`{path}.luau`) then `{path}.luau` else `{path}/init.luau`
+			local environment: { [string]: any } = {
+				game = game,
+				task = task,
+				Enum = {
+					ProductPurchaseDecision = {
+						PurchaseGranted = "PurchaseGranted",
+						NotProcessedYet = "NotProcessedYet",
+					},
+				},
+				os = { clock = clock or os.clock, time = os.time },
+				script = node(path),
+				require = function(target: any)
+					return load(pathOf[target])
+				end,
+			}
+			for global, value in globals or {} do
+				environment[global] = value
+			end
 			local chunk = luau.load(fs.readFile(file), {
 				debugName = file,
-				environment = {
-					game = game,
-					task = task,
-					os = { clock = clock or os.clock, time = os.time },
-					script = node(path),
-					require = function(target: any)
-						return load(pathOf[target])
-					end,
-				} :: any,
+				environment = environment :: any,
 			})
 			cache[path] = { value = chunk() }
 		end
