@@ -4,8 +4,9 @@
 --
 -- The parts a player can use get a tag and attributes, from which the owner's client
 -- makes the buttons:
---   CropCell: Owner, Field, Cell; and while planted, Crop, Stage and RipeAt, which is in
---     Workspace:GetServerTimeNow() time.
+--   CropCell: Owner, Field, Cell; and while planted, Crop, Stage, GrowthSpeed (from the
+--     weather) and RipeAt, which is in Workspace:GetServerTimeNow() time and moves when the
+--     speed changes.
 --   FieldSign: Owner, Field. Only on the signs of locked fields.
 
 local CollectionService = game:GetService("CollectionService")
@@ -20,10 +21,11 @@ local PlayerData = require(script.Parent.Parent.PlayerData)
 local FarmService = require(script.Parent.FarmService)
 local PlayerDataService = require(script.Parent.PlayerDataService)
 local RequestService = require(script.Parent.RequestService)
+local SkyService = require(script.Parent.SkyService)
 
 local TICK_SECONDS = 1
 
-type CellView = { soil: BasePart, plant: BasePart?, crop: string?, stage: number? }
+type CellView = { soil: BasePart, plant: BasePart?, crop: string?, stage: number?, speed: number? }
 type View = {
 	build: Model,
 	fields: { Instance },
@@ -105,9 +107,15 @@ local function openField(player: Player, view: View, index: number)
 	end
 end
 
-local function showCell(cell: CellView, planted: Types.PlantedCrop?)
+-- `speed` is how fast crops grow now.
+local function showCell(cell: CellView, planted: Types.PlantedCrop?, speed: number)
 	local crop = if planted then planted.crop else nil
 	local stage = if planted then Crops.stage(planted) else nil
+	if planted and (cell.crop ~= crop or cell.speed ~= speed) then
+		cell.speed = speed
+		cell.soil:SetAttribute("GrowthSpeed", speed)
+		cell.soil:SetAttribute("RipeAt", Workspace:GetServerTimeNow() + planted.secondsRemaining / speed)
+	end
 	if cell.crop == crop and cell.stage == stage then
 		return
 	end
@@ -126,11 +134,9 @@ local function showCell(cell: CellView, planted: Types.PlantedCrop?)
 			plant.Parent = soil.Parent
 			cell.plant = plant
 		end
-		if cell.crop ~= crop then
-			soil:SetAttribute("RipeAt", Workspace:GetServerTimeNow() + planted.secondsRemaining)
-		end
 	else
 		soil:SetAttribute("RipeAt", nil)
+		soil:SetAttribute("GrowthSpeed", nil)
 	end
 	soil:SetAttribute("Crop", crop)
 	soil:SetAttribute("Stage", stage)
@@ -155,14 +161,14 @@ local function show(player: Player)
 		view.opened = index
 	end
 	for key, cell in view.cells do
-		showCell(cell, data.crops[key])
+		showCell(cell, data.crops[key], SkyService.getGrowthSpeed())
 	end
 end
 
 local function tickPlayer(player: Player, seconds: number)
 	-- The client counts down by itself, so there is nothing to send.
 	PlayerDataService.advance(player, function(data)
-		Crops.grow(data, seconds)
+		Crops.grow(data, seconds * SkyService.getGrowthSpeed())
 		return false
 	end)
 	show(player)

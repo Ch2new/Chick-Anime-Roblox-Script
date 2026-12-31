@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 
 local SeedSelection = require(script.Parent.SeedSelection)
 local cropNames = require(script.Parent.cropNames)
+local formatTime = require(script.Parent.formatTime)
 local request = require(script.Parent.request)
 local watchOwnParts = require(script.Parent.watchOwnParts)
 
@@ -109,7 +110,7 @@ local function newTimeLabel(): (BillboardGui, TextLabel)
 	gui.Name = "CropTimeLeft"
 	gui.ResetOnSpawn = false
 	gui.AlwaysOnTop = true
-	gui.Size = UDim2.fromOffset(170, 34)
+	gui.Size = UDim2.fromOffset(210, 34)
 	gui.Enabled = false
 
 	local label = Instance.new("TextLabel")
@@ -133,8 +134,12 @@ local function showTimeLeft()
 		if soil then
 			local crop = soil:GetAttribute("Crop") :: string
 			local ripeAt = soil:GetAttribute("RipeAt") :: number? or 0
-			local left = math.max(0, math.ceil(ripeAt - Workspace:GetServerTimeNow()))
-			label.Text = string.format("%s %d:%02d", cropNames[crop] or crop, left // 60, left % 60)
+			-- In the rain the time runs down faster, instead of jumping when the rain starts
+			-- and ends.
+			local speed = soil:GetAttribute("GrowthSpeed") :: number? or 1
+			local left = formatTime((ripeAt - Workspace:GetServerTimeNow()) * speed)
+			local name = cropNames[crop] or crop
+			label.Text = if speed > 1 then `{name} {left} (×{speed})` else `{name} {left}`
 			local stage = soil:GetAttribute("Stage")
 			local plant = (soil.Parent :: Instance):FindFirstChild(`Veg_{crop}_S{stage}`) :: BasePart?
 			gui.StudsOffsetWorldSpace = Vector3.new(0, (if plant then plant.Size.Y else 0) + 2, 0)

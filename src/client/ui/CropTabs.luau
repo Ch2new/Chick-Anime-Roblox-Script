@@ -5,71 +5,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local React = require(ReplicatedStorage.Packages.React)
-local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local Types = require(ReplicatedStorage.Shared.Types)
 local cropNames = require(script.Parent.Parent.cropNames)
 local robuxUpgrade = require(script.Parent.Parent.robuxUpgrade)
 local Button = require(script.Parent.Button)
+local ShopList = require(script.Parent.ShopList)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
+local List, Row = ShopList.List, ShopList.Row
 
-type TabProps = {
-	data: Types.PlayerDataSnapshot,
-	request: (name: Remotes.RequestName, onDone: (() -> ())?, ...any) -> (),
-	say: (message: string) -> (),
-}
-
-local function Row(props: { order: number, text: string, buttons: any? })
-	return e("Frame", {
-		LayoutOrder = props.order,
-		Size = UDim2.new(1, -8, 0, 54),
-		BackgroundColor3 = theme.card,
-	}, {
-		Corner = e("UICorner", { CornerRadius = UDim.new(0, 10) }),
-		Text = e("TextLabel", {
-			Position = UDim2.fromOffset(10, 0),
-			Size = UDim2.new(1, -20, 1, 0),
-			BackgroundTransparency = 1,
-			Font = theme.font,
-			TextColor3 = theme.ink,
-			TextSize = 18,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Text = props.text,
-		}),
-		Buttons = e("Frame", {
-			Size = UDim2.new(1, -4, 1, 0),
-			BackgroundTransparency = 1,
-		}, {
-			Layout = e("UIListLayout", {
-				FillDirection = Enum.FillDirection.Horizontal,
-				HorizontalAlignment = Enum.HorizontalAlignment.Right,
-				VerticalAlignment = Enum.VerticalAlignment.Center,
-				SortOrder = Enum.SortOrder.LayoutOrder,
-				Padding = UDim.new(0, 6),
-			}),
-			Items = e(React.Fragment, nil, props.buttons),
-		}),
-	})
-end
-
--- A list that scrolls, above the window's message line.
-local function List(props: { rows: { [string]: any } })
-	return e("ScrollingFrame", {
-		LayoutOrder = 1,
-		Size = UDim2.new(1, 0, 1, -26),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 6,
-		ScrollBarImageColor3 = theme.ink,
-	}, {
-		Layout = e("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
-		Rows = e(React.Fragment, nil, props.rows),
-	})
-end
+type TabProps = ShopList.TabProps
 
 local function duration(seconds: number): string
 	return if seconds < 60 then `{seconds} วินาที` else `{seconds // 60} นาที`

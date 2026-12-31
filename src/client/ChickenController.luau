@@ -11,6 +11,8 @@ local Flocks = require(ReplicatedStorage.Shared.Flocks)
 local ChickenAnimations = require(script.Parent.ChickenAnimations)
 local ChickenVoice = require(script.Parent.ChickenVoice)
 local Petting = require(script.Parent.Petting)
+local Reviving = require(script.Parent.Reviving)
+local formatTime = require(script.Parent.formatTime)
 
 local BREED_NAMES: { [string]: string } = { KhoLon = "ไก่คอล่อน", Mangosteen = "ไก่มังคุด" }
 
@@ -19,12 +21,16 @@ local ANIMATE_DISTANCE = 150 -- studs; chickens further away hold still
 local STRIDE_SPEED = 1 -- studs per second the Walk clip covers at rate 1
 -- An older step was not just started: the player joined or came near during it.
 local FRESH_SECONDS = 0.5
+-- What a chicken with no clip of its own for an action plays instead.
+local CLIPS: { [string]: ChickenAnimations.ClipName } = { Scared = "Walk", Dead = "Sleep" }
+local SCARED_RATE = 2.5 -- it runs on the spot
 local TURN_RATE = 8 -- higher turns faster
 local CATCH_UP_RATE = 6 -- higher corrects the position faster
 
 type Chicken = {
 	marker: Instance,
 	model: PVInstance,
+	label: TextLabel,
 	animator: ChickenAnimations.Animator,
 	voice: ChickenVoice.Voice,
 	hearts: ParticleEmitter,
@@ -50,7 +56,15 @@ local function isMine(marker: Instance): boolean
 	return owner ~= nil and owner.Name == tostring(Players.LocalPlayer.UserId)
 end
 
-local function addLabel(marker: Instance, model: Instance)
+local function describe(marker: Instance, now: number): string
+	local revivesAt = marker:GetAttribute("RevivesAt") :: number?
+	if revivesAt then
+		return `{breedName(marker)}\n💤 กลับมาใน {formatTime(revivesAt - now)}`
+	end
+	return `{breedName(marker)}\n{marker:GetAttribute("Rarity")}`
+end
+
+local function addLabel(model: Instance): TextLabel
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Label"
 	gui.Size = UDim2.fromOffset(200, 50)
@@ -64,9 +78,9 @@ local function addLabel(marker: Instance, model: Instance)
 	text.TextSize = 22
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextStrokeTransparency = 0.3
-	text.Text = `{breedName(marker)}\n{marker:GetAttribute("Rarity")}`
 	text.Parent = gui
 	gui.Parent = model
+	return text
 end
 
 local function add(marker: Instance)
@@ -86,9 +100,10 @@ local function add(marker: Instance)
 	end
 
 	local model = template:Clone() :: BasePart
-	addLabel(marker, model)
+	local label = addLabel(model)
 	if isMine(marker) then
 		Petting.addPrompt(marker, model, breedName(marker))
+		Reviving.addPrompt(marker, model, breedName(marker))
 	end
 	local facing = marker:GetAttribute("Facing") :: Vector3
 	model:PivotTo(CFrame.lookAlong(marker:GetAttribute("From") :: Vector3, facing))
@@ -96,6 +111,7 @@ local function add(marker: Instance)
 	chickens[marker] = {
 		marker = marker,
 		model = model,
+		label = label,
 		animator = ChickenAnimations.new(model),
 		voice = ChickenVoice.new(model),
 		hearts = Petting.newHearts(model),
@@ -143,12 +159,16 @@ local function draw(chicken: Chicken, now: number, seconds: number, camera: Vect
 	if (camera - position).Magnitude > ANIMATE_DISTANCE then
 		return
 	end
+	chicken.label.Text = describe(marker, now)
 	if chicken.playing ~= startedAt then
 		chicken.playing = startedAt
-		local action = marker:GetAttribute("Action") :: ChickenAnimations.ClipName
-		local rate = if action == "Walk" then (to - from).Magnitude / duration / STRIDE_SPEED else 1
+		local action = marker:GetAttribute("Action") :: string
+		local rate = if action == "Walk"
+			then (to - from).Magnitude / duration / STRIDE_SPEED
+			elseif action == "Scared" then SCARED_RATE
+			else 1
 		local elapsed = math.max(0, now - startedAt)
-		chicken.animator:play(action, rate, elapsed)
+		chicken.animator:play(CLIPS[action] or action :: any, rate, elapsed)
 		if elapsed <= FRESH_SECONDS then
 			chicken.voice:startStep(action, elapsed)
 			if action == "Happy" then

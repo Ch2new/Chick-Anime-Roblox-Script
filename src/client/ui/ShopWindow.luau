@@ -12,17 +12,13 @@ local ShopController = require(script.Parent.Parent.ShopController)
 local problemText = require(script.Parent.Parent.problemText)
 local Button = require(script.Parent.Button)
 local CropTabs = require(script.Parent.CropTabs)
+local ShopList = require(script.Parent.ShopList)
+local WeaponTab = require(script.Parent.WeaponTab)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
 
-type TabProps = {
-	data: Types.PlayerDataSnapshot,
-	-- Sends a request with the arguments after `onDone`, and says why if it failed.
-	-- Ignored right after another one.
-	request: (name: Remotes.RequestName, onDone: (() -> ())?, ...any) -> (),
-	say: (message: string) -> (),
-}
+type TabProps = ShopList.TabProps
 
 -- After a purchase, so that a double tap does not buy twice.
 local COOLDOWN_SECONDS = 0.6
@@ -127,6 +123,7 @@ local tabs = {
 	{ name = "ขายผัก", component = CropTabs.Vegetables },
 	{ name = "เมล็ด", component = CropTabs.Seeds },
 	{ name = "กระเป๋า", component = CropTabs.Bag },
+	{ name = "อาวุธ", component = WeaponTab },
 }
 
 local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
@@ -177,7 +174,8 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 			text = tab.name,
 			color = if isSelected then theme.paper else theme.panel,
 			textColor = if isSelected then theme.ink else theme.white,
-			size = UDim2.fromOffset(84, theme.tapSize),
+			-- They share the width, which is little on a phone.
+			size = UDim2.new(1 / #tabs, -5, 1, 0),
 			onPress = function()
 				setSelected(tab.name)
 				setMessage("")

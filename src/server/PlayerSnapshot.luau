@@ -51,6 +51,8 @@ function PlayerSnapshot.from(data: Types.PlayerData): Types.PlayerDataSnapshot
 		fields = data.fields,
 		bag = data.bag,
 		bagSlotsUsed = Bag.slotsUsed(data),
+		hasWaterGun = data.hasWaterGun,
+		savedRevivals = data.savedRevivals,
 	}
 end
 

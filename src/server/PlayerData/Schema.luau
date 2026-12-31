@@ -42,6 +42,8 @@ function Schema.template(): Data
 		fields = 1,
 		bag = 1,
 		crops = {},
+		hasWaterGun = false,
+		savedRevivals = 0,
 		purchaseIds = {},
 	}
 	Schema.addMissingIncubators(data)

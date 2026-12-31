@@ -64,7 +64,7 @@ function ChickenVoice.startStep(self: Voice, action: string, elapsed: number)
 				play(self, sounds.lay, 0.5, 1, LAY_LIMIT)
 			end
 		end)
-	elseif action ~= "Idle" and math.random() < CLUCK_CHANCE then
+	elseif action ~= "Idle" and action ~= "Dead" and math.random() < CLUCK_CHANCE then
 		play(self, sounds.clucks[math.random(#sounds.clucks)], 0.35, 1.05, CLUCK_LIMIT)
 	end
 end

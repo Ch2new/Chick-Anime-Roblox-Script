@@ -9,22 +9,30 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+local ChickenLife = require(script.Parent.Parent.ChickenLife)
 local PlayerData = require(script.Parent.Parent.PlayerData)
 local PlayerDataService = require(script.Parent.PlayerDataService)
+local RequestService = require(script.Parent.RequestService)
 
 -- Only unconfirmed purchases need remembering, so this is far more than enough.
 local MAX_PURCHASE_IDS = 100
 
 local PurchaseService = {}
 
-local upgradeOf: { [number]: "fields" | "bag" } = {}
+type Goods = "fields" | "bag" | "revival"
 
--- Gives the next field or bag, whichever number the product was for: the player may have
+local goodsOf: { [number]: Goods } = {}
+-- The chicken each player last opened the Robux window for: a receipt does not say.
+local toRevive: { [Player]: string } = {}
+
+-- Gives a revival, or the next field or bag, whichever number the product was for: the player may have
 -- bought that one with money while the Robux window was open. Returns false if there is
 -- no next one. Never give money instead: it buys random eggs, and Roblox restricts
 -- random items that can be paid for with Robux.
-local function give(data: Types.PlayerData, upgrade: "fields" | "bag"): boolean
-	if upgrade == "fields" then
+local function give(player: Player, data: Types.PlayerData, goods: Goods): boolean
+	if goods == "revival" then
+		ChickenLife.givePaidRevival(data, toRevive[player])
+	elseif goods == "fields" then
 		if data.fields >= #Config.fields then
 			return false
 		end
@@ -39,9 +47,9 @@ local function give(data: Types.PlayerData, upgrade: "fields" | "bag"): boolean
 end
 
 local function process(receipt: { PlayerId: number, ProductId: number, PurchaseId: string }): boolean
-	local upgrade = upgradeOf[receipt.ProductId]
-	if not upgrade then
-		warn(`No upgrade in Config has product {receipt.ProductId}`)
+	local goods = goodsOf[receipt.ProductId]
+	if not goods then
+		warn(`Nothing in Config has product {receipt.ProductId}`)
 		return false
 	end
 
@@ -58,7 +66,7 @@ local function process(receipt: { PlayerId: number, ProductId: number, PurchaseI
 	local id = receipt.PurchaseId
 	if not table.find(data.purchaseIds, id) then
 		local given = PlayerDataService.update(player, function(draft: Types.PlayerData)
-			if not give(draft, upgrade) then
+			if not give(player, draft, goods) then
 				return false
 			end
 			table.insert(draft.purchaseIds, id)
@@ -78,20 +86,47 @@ local function process(receipt: { PlayerId: number, ProductId: number, PurchaseI
 	end)
 end
 
+local function reviveChicken(player: Player, id: string): (boolean, string?)
+	local data = PlayerData.get(player)
+	local chicken = data and data.chickens[id]
+	if not chicken or ChickenLife.isAlive(chicken) then
+		return false, "NotDead"
+	end
+	local revived = PlayerDataService.update(player, function(draft: Types.PlayerData)
+		return ChickenLife.useSavedRevival(draft, id)
+	end)
+	if revived then
+		return true, nil
+	end
+	if Config.reviveProductId == 0 then
+		return false, "NotForSale"
+	end
+	toRevive[player] = id
+	MarketplaceService:PromptProductPurchase(player, Config.reviveProductId)
+	return true, nil
+end
+
 function PurchaseService.init()
+	RequestService.handle("ReviveChicken", reviveChicken)
+	if Config.reviveProductId ~= 0 then
+		goodsOf[Config.reviveProductId] = "revival"
+	end
 	for _, field in Config.fields do
 		if field.productId ~= 0 then
-			upgradeOf[field.productId] = "fields"
+			goodsOf[field.productId] = "fields"
 		end
 	end
 	for _, bag in Config.bags do
 		if bag.productId ~= 0 then
-			upgradeOf[bag.productId] = "bag"
+			goodsOf[bag.productId] = "bag"
 		end
 	end
 end
 
 function PurchaseService.start()
+	Players.PlayerRemoving:Connect(function(player)
+		toRevive[player] = nil
+	end)
 	MarketplaceService.ProcessReceipt = function(receipt)
 		return if process(receipt)
 			then Enum.ProductPurchaseDecision.PurchaseGranted

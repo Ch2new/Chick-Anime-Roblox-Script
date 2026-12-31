@@ -10,6 +10,7 @@ return table.freeze({
 	money = Color3.fromRGB(255, 214, 92),
 	coinEdge = Color3.fromRGB(214, 140, 40),
 	egg = Color3.fromRGB(255, 240, 214),
+	sky = Color3.fromRGB(190, 225, 255),
 	action = Color3.fromRGB(70, 150, 72),
 	disabled = Color3.fromRGB(150, 134, 116),
 	close = Color3.fromRGB(196, 74, 58),

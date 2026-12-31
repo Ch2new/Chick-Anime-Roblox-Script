@@ -10,9 +10,12 @@ type Service = { init: () -> (), start: () -> () }
 local services: { Service } = {
 	require(script.Services.PlayerDataService),
 	require(script.Services.FarmService),
+	require(script.Services.SkyService),
 	require(script.Services.ChickenService),
 	require(script.Services.ShopService),
 	require(script.Services.RequestService),
+	require(script.Services.ThreatService),
+	require(script.Services.WeaponService),
 	require(script.Services.CropService),
 	require(script.Services.PurchaseService),
 	require(script.Services.CmdrService),

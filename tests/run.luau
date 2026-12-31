@@ -1522,6 +1522,295 @@ test("an unlocked field can be planted", function()
 	equal(Crops.plant(data, 2, 1, "Lettuce"), true)
 end)
 
+-- Day and night
+
+test("a day is 8 minutes from 6:00 to 18:00, and a night is 3 minutes", function()
+	local DayCycle = load("src/shared/DayCycle")
+	for _, case in {
+		{ at = 0, isNight = false, clockTime = 6, left = 480 },
+		{ at = 240, isNight = false, clockTime = 12, left = 240 },
+		{ at = 480, isNight = true, clockTime = 18, left = 180 },
+		{ at = 570, isNight = true, clockTime = 0, left = 90 },
+		{ at = 660, isNight = false, clockTime = 6, left = 480 },
+		{ at = 6600 + 645, isNight = true, clockTime = 5, left = 15 },
+	} do
+		local now = DayCycle.at(case.at)
+		equal(now.isNight, case.isNight)
+		equal(now.clockTime, case.clockTime)
+		equal(now.secondsLeft, case.left)
+	end
+end)
+
+-- Weather
+
+-- Returns each weather in order, with how long it lasted to the second.
+local function watchWeather(roll: () -> number, changes: number): { { kind: string, seconds: number } }
+	local Weather = load("src/server/Weather")
+	local weather = Weather.new(roll)
+	local seen = {}
+	local kind, seconds = weather.kind, 0
+	while #seen < changes do
+		seconds += 1
+		if weather:advance(1) then
+			table.insert(seen, { kind = kind, seconds = seconds })
+			kind, seconds = weather.kind, 0
+		end
+	end
+	return seen
+end
+
+test("a server starts sunny, and it is always sunny between rains", function()
+	for index, weather in watchWeather(math.random, 200) do
+		equal(weather.kind == "Sunny", index % 2 == 1)
+	end
+end)
+
+test("the sun lasts 4 to 6 minutes, and rain 1.5 to 2.5", function()
+	local shortest = watchWeather(function()
+		return 0
+	end, 2)
+	equal(shortest[1].seconds, 240)
+	equal(shortest[2].seconds, 90)
+	for _, weather in watchWeather(math.random, 200) do
+		local min, max = 90, 150
+		if weather.kind == "Sunny" then
+			min, max = 240, 360
+		end
+		equal(weather.seconds >= min and weather.seconds <= max, true)
+	end
+end)
+
+test("one rain in four is a storm", function()
+	local storms = 0
+	for _, weather in watchWeather(math.random, 4000) do
+		storms += if weather.kind == "Storm" then 1 else 0
+	end
+	equal(storms > 400 and storms < 600, true)
+end)
+
+test("rain can be started by hand, and ends as usual", function()
+	local weather = load("src/server/Weather").new(function()
+		return 0
+	end)
+	weather:set("Storm")
+	equal(weather.kind, "Storm")
+	equal(weather:advance(89), false)
+	equal(weather:advance(1), true)
+	equal(weather.kind, "Sunny")
+end)
+
+-- ChickenLife
+
+local ChickenLife = load("src/server/ChickenLife")
+
+test("a chicken that a threat gets stops laying until it has rested, 3 minutes for a Common one", function()
+	local data = newStock()
+	equal(ChickenLife.kill(data, "1"), true)
+	local chicken = data.chickens["1"]
+	equal(ChickenLife.isAlive(chicken), false)
+	equal(ChickenLife.advanceRevival(chicken, 179), false)
+	equal(ChickenLife.isAlive(chicken), false)
+	equal(ChickenLife.advanceRevival(chicken, 1), true)
+	equal(ChickenLife.isAlive(chicken), true)
+	equal(ChickenLife.advanceRevival(chicken, 1), false)
+end)
+
+test("a rarer chicken rests longer", function()
+	local data = newStock()
+	data.chickens["3"] = newChicken("Common", 15)
+	ChickenLife.kill(data, "2")
+	equal(ChickenLife.advanceRevival(data.chickens["2"], 299), false)
+	equal(ChickenLife.advanceRevival(data.chickens["2"], 1), true)
+end)
+
+test("the last living chicken, a dead one and a missing one cannot be killed", function()
+	local data = newStock()
+	equal(ChickenLife.kill(data, "99"), false)
+	equal(ChickenLife.kill(data, "1"), true)
+	equal(ChickenLife.kill(data, "1"), false)
+	equal(ChickenLife.kill(data, "2"), false)
+	equal(ChickenLife.isAlive(data.chickens["2"]), true)
+end)
+
+test("a dead chicken cannot be petted", function()
+	local data = newStock()
+	ChickenLife.kill(data, "1")
+	equal(EggLaying.canPet(data.chickens["1"]), false)
+end)
+
+test("a paid revival brings back the chosen chicken", function()
+	local data = newStock()
+	data.chickens["3"] = newChicken("Common", 15)
+	ChickenLife.kill(data, "1")
+	ChickenLife.kill(data, "2")
+	ChickenLife.givePaidRevival(data, "1")
+	equal(ChickenLife.isAlive(data.chickens["1"]), true)
+	equal(ChickenLife.isAlive(data.chickens["2"]), false)
+	equal(data.savedRevivals, 0)
+end)
+
+test("a paid revival is never lost: it takes another dead chicken, or is saved for the next", function()
+	local data = newStock()
+	ChickenLife.kill(data, "2")
+	ChickenLife.givePaidRevival(data, "1")
+	equal(ChickenLife.isAlive(data.chickens["2"]), true)
+
+	ChickenLife.givePaidRevival(data, nil)
+	equal(data.savedRevivals, 1)
+	equal(ChickenLife.useSavedRevival(data, "1"), false)
+	equal(data.savedRevivals, 1)
+	ChickenLife.kill(data, "1")
+	equal(ChickenLife.useSavedRevival(data, "1"), true)
+	equal(ChickenLife.isAlive(data.chickens["1"]), true)
+	equal(data.savedRevivals, 0)
+	ChickenLife.kill(data, "1")
+	equal(ChickenLife.useSavedRevival(data, "1"), false)
+end)
+
+-- Threats
+
+local Threat = load("src/server/Threat")
+
+-- Moves the threat until it stops doing what it does now, and returns the seconds and event.
+local function untilChange(threat: any, x: number, z: number): (number, string?)
+	local state, seconds = threat.state, 0
+	while threat.state == state and seconds < 600 do
+		local event = threat:advance(0.25, x, z)
+		seconds += 0.25
+		if event then
+			return seconds, event
+		end
+	end
+	return seconds, nil
+end
+
+test("a night brings two snakes and a ghost, spread out, with the first after 15 seconds", function()
+	for _ = 1, 50 do
+		local plan = Threat.planNight(math.random)
+		local kinds = {}
+		for index, visit in plan do
+			kinds[visit.kind] = (kinds[visit.kind] or 0) + 1
+			equal(visit.at, ({ 15, 65, 115 })[index])
+		end
+		equal(#plan, 3)
+		equal(kinds.Snake, 2)
+		equal(kinds.Ghost, 1)
+	end
+end)
+
+test("the ghost can come in any place of the night's order", function()
+	local seen = {}
+	for _ = 1, 500 do
+		for index, visit in Threat.planNight(math.random) do
+			if visit.kind == "Ghost" then
+				seen[index] = true
+			end
+		end
+	end
+	equal(#seen, 3)
+end)
+
+test("a snake crawls to its chicken at 5 studs a second, bites after 8 seconds, and leaves", function()
+	local snake = Threat.new("Snake", 0, 0)
+	local seconds, event = untilChange(snake, 53, 0)
+	equal(snake.state, "Coil")
+	equal(event, nil)
+	equal(seconds, 10) -- it stops 3 studs short
+	seconds, event = untilChange(snake, 53, 0)
+	equal(event, "Bite")
+	equal(seconds, 8)
+	equal(snake.state, "Leave")
+	untilChange(snake, 53, 0)
+	equal(snake.state, "Gone")
+	equal(snake.x, 0)
+end)
+
+test("a snake follows a chicken that walks away", function()
+	local snake = Threat.new("Snake", 0, 0)
+	for _ = 1, 20 do
+		snake:advance(0.25, 100, 0)
+	end
+	equal(snake.x, 25)
+	untilChange(snake, 25, -40)
+	equal(snake.x, 25)
+	equal(snake.z, -37)
+end)
+
+test("three hits drive a snake away before it bites, and more do nothing", function()
+	local snake = Threat.new("Snake", 0, 0)
+	untilChange(snake, 10, 0)
+	equal(snake:hit(), true)
+	equal(snake:hit(), true)
+	equal(snake.state, "Coil")
+	equal(snake:hit(), true)
+	equal(snake.state, "Leave")
+	equal(snake:hit(), false)
+	local _, event = untilChange(snake, 10, 0)
+	equal(event, nil)
+	equal(snake.state, "Gone")
+end)
+
+test("a snake with nothing left to hunt leaves", function()
+	local snake = Threat.new("Snake", 0, 0)
+	snake:advance(1, 50, 0)
+	snake:advance(1)
+	equal(snake.state, "Leave")
+end)
+
+test("a ghost haunts the yard until it has been in the light for 3 seconds", function()
+	local ghost = Threat.new("Ghost", 0, 0)
+	equal(ghost:isHaunting(), false)
+	untilChange(ghost, 30, 0)
+	equal(ghost.state, "Haunt")
+	equal(ghost:isHaunting(), true)
+	for _ = 1, 1000 do
+		equal(ghost:advance(0.25, 30, 0), nil)
+	end
+	ghost:shine(2)
+	equal(ghost:isHaunting(), true)
+	ghost:shine(1)
+	equal(ghost.state, "Leave")
+	equal(ghost:isHaunting(), false)
+end)
+
+test("light does nothing to a snake, and hits do nothing to a ghost", function()
+	local snake, ghost = Threat.new("Snake", 0, 0), Threat.new("Ghost", 0, 0)
+	snake:shine(100)
+	equal(snake.state, "Come")
+	for _ = 1, 10 do
+		equal(ghost:hit(), false)
+	end
+	equal(ghost.state, "Come")
+end)
+
+test("both leave at dawn", function()
+	for _, kind in { "Snake", "Ghost" } do
+		local threat = Threat.new(kind, 0, 0)
+		untilChange(threat, 20, 0)
+		threat:leave()
+		untilChange(threat, 20, 0)
+		equal(threat.state, "Gone")
+	end
+end)
+
+-- Weapons
+
+test("the stick and flashlight are free, and the water gun costs 300, once", function()
+	local Weapons = load("src/server/Weapons")
+	local data = Schema.template()
+	equal(table.concat(Weapons.owned(data), " "), "Stick Flashlight")
+	data.money = 299
+	local _, reason = Weapons.buyWaterGun(data)
+	equal(reason, "NotEnoughMoney")
+	data.money = 700
+	equal(Weapons.buyWaterGun(data), true)
+	equal(data.money, 400)
+	equal(table.concat(Weapons.owned(data), " "), "Stick Flashlight WaterGun")
+	_, reason = Weapons.buyWaterGun(data)
+	equal(reason, "AlreadyOwned")
+	equal(data.money, 400)
+end)
+
 -- PurchaseService
 
 local deepCopy = load("src/server/deepCopy")
@@ -1530,6 +1819,7 @@ local deepCopy = load("src/server/deepCopy")
 local function withProducts(noProducts: boolean?)
 	local config = table.clone(Config) :: any
 	config.fields, config.bags = {}, {}
+	config.reviveProductId = if noProducts then 0 else 300
 	for index, field in Config.fields do
 		config.fields[index] = table.clone(field) :: any
 		config.fields[index].productId = if noProducts or index == 1 then 0 else 100 + index
@@ -1541,7 +1831,7 @@ local function withProducts(noProducts: boolean?)
 	return config
 end
 
-local FIELD_PRODUCT, BAG_PRODUCT = 102, 202
+local FIELD_PRODUCT, BAG_PRODUCT, REVIVE_PRODUCT = 102, 202, 300
 
 -- A signal that can also be waited on, as ProfileStore's can.
 local function newWaitSignal()
@@ -1604,9 +1894,16 @@ local function newPurchaseServer(store: any)
 	end
 
 	local MarketplaceService = {} :: any
+	function MarketplaceService.PromptProductPurchase() end
+	local handlers = {} :: { [string]: any }
 	local loader = newLoader({
 		["src/shared/Config"] = withProducts(),
 		["src/shared/Remotes"] = { fireClient = function() end },
+		["src/server/Services/RequestService"] = {
+			handle = function(name, handler)
+				handlers[name] = handler
+			end,
+		},
 		["Packages/Signal"] = { new = newSignal },
 		["ServerPackages/ProfileStore"] = {
 			New = function()
@@ -1647,6 +1944,9 @@ local function newPurchaseServer(store: any)
 		end)
 		return result
 	end
+	server.request = function(name: string, ...)
+		return handlers[name](player, ...)
+	end
 	server.autoSave = write
 	server.leave = function()
 		Players.PlayerRemoving:Fire(player)
@@ -1674,6 +1974,23 @@ test("a repeated receipt gives once, also after a rejoin", function()
 	equal(again.data().fields, 2)
 	equal(again.receive("b", BAG_PRODUCT).decision, "PurchaseGranted")
 	equal(again.data().bag, 2)
+end)
+
+test("a revival bought with Robux brings back the chicken it was for, once", function()
+	local store = newStore()
+	store.saved.chickens = newStock().chickens
+	store.saved.chickens["3"] = newChicken("Common", 15)
+	ChickenLife.kill(store.saved, "1")
+	ChickenLife.kill(store.saved, "2")
+	local server = newPurchaseServer(store)
+	equal(server.request("ReviveChicken", "3"), false)
+	equal(server.request("ReviveChicken", "1"), true)
+	equal(ChickenLife.isAlive(server.data().chickens["1"]), false)
+	equal(server.receive("a", REVIVE_PRODUCT).decision, "PurchaseGranted")
+	equal(server.receive("a", REVIVE_PRODUCT).decision, "PurchaseGranted")
+	equal(ChickenLife.isAlive(server.data().chickens["1"]), true)
+	equal(ChickenLife.isAlive(server.data().chickens["2"]), false)
+	equal(server.data().savedRevivals, 0)
 end)
 
 test("the same receipt twice at once gives once", function()
