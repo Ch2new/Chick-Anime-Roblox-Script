@@ -5,17 +5,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local React = require(ReplicatedStorage.Packages.React)
 local Config = require(ReplicatedStorage.Shared.Config)
+local formatTime = require(script.Parent.Parent.formatTime)
 local readSky = require(script.Parent.Parent.readSky)
 local Counter = require(script.Parent.Counter)
 local theme = require(script.Parent.theme)
 
 local REFRESH_SECONDS = 0.25
+local RAIN_ICONS: { [string]: string } = { Rain = "🌧️", Storm = "⛈️" }
 
 local function describe(): string
 	local now, weather = readSky()
-	local icon = if weather == "Storm" then "⛈️" elseif weather == "Rain" then "🌧️" elseif now.isNight then "🌙" else "☀️"
-	local left = math.ceil(now.secondsLeft)
-	local text = string.format("%s %s %d:%02d", icon, if now.isNight then "กลางคืน" else "กลางวัน", left // 60, left % 60)
+	local icon = RAIN_ICONS[weather] or (if now.isNight then "🌙" else "☀️")
+	local name = if now.isNight then "กลางคืน" else "กลางวัน"
+	local text = `{icon} {name} {formatTime(now.secondsLeft)}`
 	local speed = Config.weather[weather].growthSpeed
 	return if speed > 1 then `{text}  ผักโต ×{speed}` else text
 end

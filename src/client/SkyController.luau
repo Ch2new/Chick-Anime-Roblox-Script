@@ -39,9 +39,9 @@ local function approach(value: number, goal: number, step: number): number
 	return if value < goal then math.min(goal, value + step) else math.max(goal, value - step)
 end
 
--- 0 by day and 1 by night, with an hour of dawn and dusk around 6:00 and 18:00.
+-- 0 by day and 1 by night. Dawn and dusk are the first and last hour of the day.
 local function darkness(clockTime: number): number
-	return math.clamp(math.abs(clockTime - 12) - 5.5, 0, 1)
+	return math.clamp(math.abs(clockTime - 12) - 5, 0, 1)
 end
 
 local function lightning(flash: ColorCorrectionEffect)

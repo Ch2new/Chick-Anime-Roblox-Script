@@ -43,7 +43,7 @@ function SkyService.setWeather(kind: Types.Weather)
 end
 
 -- For testing: goes to the start of the next night or day. Returns whether it is night.
-function SkyService.skipToNextPhase(): boolean
+function SkyService.skipToNextDayOrNight(): boolean
 	morningAt -= now().secondsLeft
 	show()
 	return now().isNight

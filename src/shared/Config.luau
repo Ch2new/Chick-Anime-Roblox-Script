@@ -55,8 +55,8 @@ local bags: { Bag } = {
 }
 
 -- How fast crops grow in each weather, and how long it lasts. Good weather comes between rains.
-export type Weather = { growthSpeed: number, minSeconds: number, maxSeconds: number }
-local weather: { [Types.Weather]: Weather } = {
+export type WeatherConfig = { growthSpeed: number, minSeconds: number, maxSeconds: number }
+local weather: { [Types.Weather]: WeatherConfig } = {
 	Sunny = { growthSpeed = 1, minSeconds = 4 * 60, maxSeconds = 6 * 60 },
 	Rain = { growthSpeed = 1.5, minSeconds = 90, maxSeconds = 150 },
 	Storm = { growthSpeed = 2, minSeconds = 90, maxSeconds = 150 },
