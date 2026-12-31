@@ -32,7 +32,7 @@ function ChickenLife.kill(data: Types.PlayerData, id: string): boolean
 end
 
 -- Returns whether the chicken came back to life.
-function ChickenLife.rest(chicken: Types.Chicken, seconds: number): boolean
+function ChickenLife.advanceRevival(chicken: Types.Chicken, seconds: number): boolean
 	local left = chicken.secondsUntilRevival
 	if not left then
 		return false

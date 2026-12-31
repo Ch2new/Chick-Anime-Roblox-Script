@@ -19,6 +19,7 @@ local SkyService = require(script.Parent.SkyService)
 
 local TICK_SECONDS = 0.25
 local OUTSIDE_STUDS = 4 -- from the edge of the yard, where snakes come from
+local BESIDE_STUDS = 3 -- a threat this near to a player is in front of them, whichever way they face
 local GHOST_HOME = "BananaClumps" -- in FarmBuild: ผีตานี lives in a banana clump
 
 type Visitor = { threat: Threat.Threat, marker: Configuration, prey: string? }
@@ -140,19 +141,23 @@ local function getBody(player: Player): BasePart?
 	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
--- Whether the player's flashlight shines on a place. Height does not matter, since a player
--- can only turn, not aim up or down.
-local function isLighting(player: Player, x: number, z: number): boolean
+-- Whether a threat is within reach, and at most `halfAngle` degrees to a side of where the body
+-- faces. Height does not matter, since a player can only turn, not aim up or down.
+local function isInFront(body: BasePart, threat: Threat.Threat, reach: number, halfAngle: number): boolean
+	local to = Vector3.new(threat.x - body.Position.X, 0, threat.z - body.Position.Z)
+	if to.Magnitude > reach then
+		return false
+	end
+	local look = body.CFrame.LookVector * Vector3.new(1, 0, 1)
+	return to.Magnitude < BESIDE_STUDS or math.deg(look:Angle(to)) <= halfAngle
+end
+
+local function isLighting(player: Player, threat: Threat.Threat): boolean
 	local tool, body = getEquipped(player), getBody(player)
 	if not tool or tool.Name ~= "Flashlight" or not body then
 		return false
 	end
-	local to = Vector3.new(x - body.Position.X, 0, z - body.Position.Z)
-	if to.Magnitude > Config.flashlight.reach then
-		return false
-	end
-	local look = body.CFrame.LookVector * Vector3.new(1, 0, 1)
-	return to.Magnitude < 3 or math.deg(look:Angle(to)) <= Config.flashlight.halfAngle
+	return isInFront(body, threat, Config.flashlight.reach, Config.flashlight.halfAngle)
 end
 
 local function moveVisitor(player: Player, visitor: Visitor, yard: BasePart, living: { [string]: Vector3 }, seconds: number)
@@ -160,7 +165,7 @@ local function moveVisitor(player: Player, visitor: Visitor, yard: BasePart, liv
 	local target: Vector3? = nil
 	if threat.kind == "Ghost" then
 		target = yard.Position
-		if isLighting(player, threat.x, threat.z) then
+		if isLighting(player, threat) then
 			threat:shine(seconds)
 		end
 	else
@@ -209,20 +214,20 @@ local function tickPlayer(player: Player, seconds: number)
 	ChickenService.setScared(player, scared)
 end
 
--- Hits the nearest snake on the player's own farm. Returns where it is, or nil if none is
--- within reach.
-function ThreatService.strike(player: Player, reach: number): Vector3?
-	local raid, body = raids[player], getBody(player)
-	if not raid or not body then
+-- Hits the nearest snake in front of the player, on their own farm. Returns where it is, or nil
+-- if there is none.
+function ThreatService.strike(player: Player, reach: number, halfAngle: number): Vector3?
+	local raid, body, yard = raids[player], getBody(player), ChickenService.getYard(player)
+	if not raid or not body or not yard then
 		return nil
 	end
 	local nearest: Visitor? = nil
-	local nearestDistance = reach
+	local nearestDistance = math.huge
 	for _, visitor in raid.visitors do
 		local threat = visitor.threat
-		if threat.kind == "Snake" and threat:isActive() then
-			local distance = ((visitor.marker:GetAttribute("Position") :: Vector3) - body.Position).Magnitude
-			if distance <= nearestDistance then
+		if threat.kind == "Snake" and threat:isActive() and isInFront(body, threat, reach, halfAngle) then
+			local distance = math.sqrt((threat.x - body.Position.X) ^ 2 + (threat.z - body.Position.Z) ^ 2)
+			if distance < nearestDistance then
 				nearest, nearestDistance = visitor, distance
 			end
 		end
@@ -231,7 +236,7 @@ function ThreatService.strike(player: Player, reach: number): Vector3?
 		return nil
 	end
 	nearest.marker:SetAttribute("Health", nearest.threat.health)
-	return nearest.marker:GetAttribute("Position") :: Vector3
+	return Vector3.new(nearest.threat.x, groundHeight(yard), nearest.threat.z)
 end
 
 function ThreatService.init()

@@ -1,6 +1,6 @@
 --!strict
 -- Gives each player their weapons (อาวุธ) as Tools, and decides what they hit. The stick and the
--- water gun find the nearest snake by themselves, so that they are easy to use on a phone (D06).
+-- water gun find the nearest snake in front by themselves, so that they are easy to use on a phone (D06).
 -- The flashlight works while it is held: see ThreatService.
 
 local CollectionService = game:GetService("CollectionService")
@@ -74,7 +74,7 @@ local function use(player: Player, tool: Tool, name: Types.WeaponName)
 	end
 	readyAt[player] = now + config.cooldownSeconds
 
-	local struck = ThreatService.strike(player, config.reach)
+	local struck = ThreatService.strike(player, config.reach, config.halfAngle)
 	local handle = tool:FindFirstChild("Handle") :: BasePart
 	if name == "Stick" then
 		swing(tool)

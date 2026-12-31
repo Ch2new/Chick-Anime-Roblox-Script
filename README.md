@@ -73,7 +73,8 @@ day, so use `skiptime` to get to a night first.
 The models are only in the place file, and these names must stay:
 
 - `ReplicatedStorage.Threats` has the MeshParts `SnakeHead`, `SnakeBody` and `Ghost`.
-- `ServerStorage.Weapons` has the Tools `Stick`, `WaterGun` and `Flashlight`.
+- `ServerStorage.Weapons` has the MeshParts `Stick`, `WaterGun` and `Flashlight`.
+  Their pivot is where the hand holds them.
 - `BananaClumps` in `FarmBuild` is where the ghost comes from. Without it, the ghost comes from
   the edge of the yard, like the snakes.
 

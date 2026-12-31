@@ -168,7 +168,7 @@ local function layEggs(player: Player, seconds: number): { [string]: true }
 	PlayerDataService.advance(player, function(data)
 		for id, chicken in data.chickens do
 			if not ChickenLife.isAlive(chicken) then
-				ChickenLife.rest(chicken, seconds)
+				ChickenLife.advanceRevival(chicken, seconds)
 			elseif flock and flock.scared[id] then
 				continue
 			elseif EggLaying.advance(chicken, seconds) > 0 then

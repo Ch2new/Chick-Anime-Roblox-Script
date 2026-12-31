@@ -122,10 +122,10 @@ local Config = {
 
 	-- Threats (ศัตรู), which come to a farm at night. See server/Threat.
 	threats = threats,
-	-- Weapons
-	stick = table.freeze({ reach = 12, cooldownSeconds = 0.5 }),
-	waterGun = table.freeze({ reach = 45, cooldownSeconds = 0.6, price = 300 }),
-	flashlight = table.freeze({ reach = 40, halfAngle = 35 }), -- degrees to each side
+	-- Weapons. Half angles are degrees to each side of where the player faces.
+	stick = table.freeze({ reach = 12, halfAngle = 180, cooldownSeconds = 0.5 }),
+	waterGun = table.freeze({ reach = 45, halfAngle = 75, cooldownSeconds = 0.6, price = 300 }),
+	flashlight = table.freeze({ reach = 40, halfAngle = 35 }),
 	-- Reviving a dead chicken (D07): free after this long online, or at once with Robux.
 	-- 0 means the Developer Product is not made yet, which hides the button.
 	reviveSeconds = reviveSeconds,
