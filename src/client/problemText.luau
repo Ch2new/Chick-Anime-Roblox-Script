@@ -2,6 +2,7 @@
 -- What to tell the player about the reason in a server reply.
 
 local texts: { [string]: string } = {
+	AlreadyOwned = "มีอยู่แล้ว",
 	BagFull = "กระเป๋าเต็มแล้ว",
 	NoEggs = "ยังไม่มีไข่ให้ขาย",
 	NoSeeds = "ไม่มีเมล็ดแล้ว",

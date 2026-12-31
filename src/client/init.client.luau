@@ -13,6 +13,8 @@ local FieldController = require(script.FieldController)
 local SeedSelection = require(script.SeedSelection)
 local ShopController = require(script.ShopController)
 local SkyController = require(script.SkyController)
+local ThreatController = require(script.ThreatController)
+local WeaponController = require(script.WeaponController)
 local App = require(script.ui.App)
 
 PlayerDataController.start()
@@ -23,6 +25,8 @@ CropController.start()
 FieldController.start()
 ShopController.start()
 SkyController.start()
+ThreatController.start()
+WeaponController.start()
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 

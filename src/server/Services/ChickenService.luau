@@ -12,6 +12,7 @@ local Flocks = require(ReplicatedStorage.Shared.Flocks)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 local ChickenBehavior = require(script.Parent.Parent.ChickenBehavior)
+local ChickenLife = require(script.Parent.Parent.ChickenLife)
 local EggLaying = require(script.Parent.Parent.EggLaying)
 local EggStock = require(script.Parent.Parent.EggStock)
 local PlayerData = require(script.Parent.Parent.PlayerData)
@@ -38,6 +39,7 @@ type Flock = {
 	chickens: Folder,
 	eggs: Folder,
 	birds: { [string]: Bird },
+	scared: { [string]: true }, -- by a threat
 	toldBagFullAt: number,
 }
 
@@ -77,6 +79,7 @@ local function getFlock(player: Player): Flock?
 		chickens = newFolder("Chickens", folder),
 		eggs = newFolder("Eggs", folder),
 		birds = {},
+		scared = {},
 		toldBagFullAt = -math.huge,
 	}
 	flocks[player] = flock
@@ -158,12 +161,17 @@ local function removeBird(flock: Flock, id: string)
 	end
 end
 
--- Returns the IDs of the chickens that laid.
+-- Returns the IDs of the chickens that laid. A dead one rests instead, and a scared one waits.
 local function layEggs(player: Player, seconds: number): { [string]: true }
 	local laid: { [string]: true } = {}
+	local flock = flocks[player]
 	PlayerDataService.advance(player, function(data)
 		for id, chicken in data.chickens do
-			if EggLaying.advance(chicken, seconds) > 0 then
+			if not ChickenLife.isAlive(chicken) then
+				ChickenLife.rest(chicken, seconds)
+			elseif flock and flock.scared[id] then
+				continue
+			elseif EggLaying.advance(chicken, seconds) > 0 then
 				laid[id] = true
 			end
 		end
@@ -185,8 +193,22 @@ local function moveFlock(player: Player, data: Types.PlayerData, laid: { [string
 	for id, chicken in data.chickens do
 		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
 		matchEggs(flock, bird, chicken, laid[id] == true, now)
-		bird.marker:SetAttribute("CanPet", EggLaying.canPet(chicken))
-		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= Flocks.secondsBeforeEgg then
+		local left = chicken.secondsUntilRevival
+		local scared = flock.scared[id] ~= nil
+		bird.marker:SetAttribute("CanPet", EggLaying.canPet(chicken) and not scared)
+		if left then
+			if bird.step.action ~= "Dead" then
+				bird.marker:SetAttribute("RevivesAt", now + left)
+				setStep(flock, bird, ChickenBehavior.dead(bird.step, now, left))
+			end
+		elseif scared then
+			if bird.step.action ~= "Scared" then
+				setStep(flock, bird, ChickenBehavior.scared(bird.step, now))
+			end
+		elseif bird.step.action == "Dead" or bird.step.action == "Scared" then
+			bird.marker:SetAttribute("RevivesAt", nil)
+			setStep(flock, bird, ChickenBehavior.next(bird.step, now, AREA, nextRandom))
+		elseif bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= Flocks.secondsBeforeEgg then
 			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
 		elseif now >= bird.step.endsAt then
 			setStep(flock, bird, ChickenBehavior.next(bird.step, now, AREA, nextRandom))
@@ -249,8 +271,11 @@ local function petChicken(player: Player, id: string): (boolean, string?)
 	local flock = flocks[player]
 	local bird = flock and flock.birds[id]
 	local body = getBody(player)
-	if not bird or not body then
+	if not flock or not bird or not body then
 		return false, "NoChicken"
+	end
+	if flock.scared[id] then
+		return false, "CannotPet"
 	end
 	local now = Workspace:GetServerTimeNow()
 	local place = onGround(flock, ChickenBehavior.position(bird.step, now))
@@ -267,6 +292,36 @@ local function petChicken(player: Player, id: string): (boolean, string?)
 	bird.marker:SetAttribute("CanPet", false)
 	setStep(flock, bird, ChickenBehavior.happy(bird.step, now))
 	return true, nil
+end
+
+-- The part named YardGround on the player's farm. Nil until they have a farm.
+function ChickenService.getYard(player: Player): BasePart?
+	local flock = getFlock(player)
+	return flock and flock.yard
+end
+
+-- Where each living chicken of the player is.
+function ChickenService.findLiving(player: Player): { [string]: Vector3 }
+	local places: { [string]: Vector3 } = {}
+	local flock, data = flocks[player], PlayerData.get(player)
+	if flock and data then
+		local now = Workspace:GetServerTimeNow()
+		for id, bird in flock.birds do
+			local chicken = data.chickens[id]
+			if chicken and ChickenLife.isAlive(chicken) then
+				places[id] = onGround(flock, ChickenBehavior.position(bird.step, now))
+			end
+		end
+	end
+	return places
+end
+
+-- Scared chickens stand still and do not lay. Replaces the ones scared before.
+function ChickenService.setScared(player: Player, ids: { [string]: true })
+	local flock = flocks[player]
+	if flock then
+		flock.scared = ids
+	end
 end
 
 local function tickPlayer(player: Player, seconds: number, now: number)

@@ -1,6 +1,6 @@
 --!strict
 -- The whole UI: the player's money, eggs and next goal, the time of day and weather, their seeds
--- and bag, and the shop while it is open.
+-- and bag, their weapons, and the shop while it is open.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,6 +15,7 @@ local RandomEggGoal = require(script.Parent.RandomEggGoal)
 local SeedBar = require(script.Parent.SeedBar)
 local ShopWindow = require(script.Parent.ShopWindow)
 local SkyCounter = require(script.Parent.SkyCounter)
+local WeaponBar = require(script.Parent.WeaponBar)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
@@ -57,6 +58,7 @@ local function App()
 		Counters = counters,
 		Goal = if shopIsOpen then nil else e(RandomEggGoal, { money = data.money }),
 		Seeds = if shopIsOpen then nil else e(SeedBar, { data = data }),
+		Weapons = if shopIsOpen then nil else e(WeaponBar, { data = data }),
 		Shop = if shopIsOpen then e(ShopWindow, { data = data }) else nil,
 		Notice = e(NoticeLabel),
 	})

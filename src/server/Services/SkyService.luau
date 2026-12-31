@@ -22,13 +22,13 @@ local SkyService = {}
 local weather = Weather.new(math.random)
 local morningAt = 0
 
-local function now(): DayCycle.Now
+function SkyService.now(): DayCycle.Now
 	return DayCycle.at(Workspace:GetServerTimeNow() - morningAt)
 end
 
 local function show()
 	Workspace:SetAttribute("MorningAt", morningAt)
-	Workspace:SetAttribute("IsNight", now().isNight)
+	Workspace:SetAttribute("IsNight", SkyService.now().isNight)
 	Workspace:SetAttribute("Weather", weather.kind)
 end
 
@@ -44,9 +44,9 @@ end
 
 -- For testing: goes to the start of the next night or day. Returns whether it is night.
 function SkyService.skipToNextDayOrNight(): boolean
-	morningAt -= now().secondsLeft
+	morningAt -= SkyService.now().secondsLeft
 	show()
-	return now().isNight
+	return SkyService.now().isNight
 end
 
 function SkyService.init()

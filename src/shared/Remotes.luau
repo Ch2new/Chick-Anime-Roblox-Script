@@ -23,6 +23,8 @@ export type RequestName =
 	| "BuyField"
 	| "BuyBag"
 	| "PetChicken"
+	| "BuyWaterGun"
+	| "ReviveChicken"
 export type EventName = "PlayerData" | "EggsCollected" | "BagFull"
 
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
@@ -39,6 +41,9 @@ local requests: { [RequestName]: { args: { string } } } = {
 	BuyField = { args = { "number" } },
 	BuyBag = { args = { "number" } },
 	PetChicken = { args = { "string" } }, -- (chicken ID)
+	BuyWaterGun = { args = {} },
+	-- (chicken ID): with a saved revival, or else opens the Robux window
+	ReviveChicken = { args = { "string" } },
 }
 
 local events: { [EventName]: true } = {

@@ -10,6 +10,26 @@ local randomEggRarityChance: { [Types.Rarity]: number } = { Common = 0.8, Uncomm
 local randomEggBreedChance: { [Types.Breed]: number } = { KhoLon = 0.5, Mangosteen = 0.5 }
 local hatchSeconds: { [Types.Rarity]: number } = { Common = 2 * 60, Uncommon = 5 * 60 }
 
+local reviveSeconds: { [Types.Rarity]: number } = { Common = 3 * 60, Uncommon = 5 * 60 }
+
+local threats = {
+	-- The first comes this long after nightfall, and the rest are spread over the night.
+	firstSeconds = 15,
+	betweenSeconds = 50,
+	Snake = table.freeze({
+		perNight = 2,
+		speed = 5, -- studs a second
+		health = 3, -- hits
+		biteSeconds = 8, -- from when it reaches a chicken
+	}),
+	Ghost = table.freeze({
+		perNight = 1,
+		speed = 10,
+		lightSeconds = 3, -- in the light, until it leaves
+	}),
+}
+table.freeze(threats)
+
 export type Crop = { seedPrice: number, sellPrice: number, growSeconds: number }
 local crops: { [Types.CropName]: Crop } = {
 	Lettuce = { seedPrice = 2, sellPrice = 4, growSeconds = 30 },
@@ -67,6 +87,7 @@ table.freeze(rarityOutputMultiplier)
 table.freeze(randomEggRarityChance)
 table.freeze(randomEggBreedChance)
 table.freeze(hatchSeconds)
+table.freeze(reviveSeconds)
 for _, list in { crops, cropOrder, fields, bags, weather } :: { any } do
 	for _, item in list do
 		if type(item) == "table" then
@@ -98,6 +119,17 @@ local Config = {
 	incubatorSlots = 1, -- eggs hatching at once; M1 has one incubator model
 
 	maxChickens = 6,
+
+	-- Threats (ศัตรู), which come to a farm at night. See server/Threat.
+	threats = threats,
+	-- Weapons
+	stick = table.freeze({ reach = 12, cooldownSeconds = 0.5 }),
+	waterGun = table.freeze({ reach = 45, cooldownSeconds = 0.6, price = 300 }),
+	flashlight = table.freeze({ reach = 40, halfAngle = 35 }), -- degrees to each side
+	-- Reviving a dead chicken (D07): free after this long online, or at once with Robux.
+	-- 0 means the Developer Product is not made yet, which hides the button.
+	reviveSeconds = reviveSeconds,
+	reviveProductId = 0,
 
 	-- Crops
 	crops = crops,

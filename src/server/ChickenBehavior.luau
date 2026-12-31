@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Flocks = require(ReplicatedStorage.Shared.Flocks)
 
-export type Action = "Idle" | "Eat" | "Walk" | "LayEgg" | "Happy"
+export type Action = "Idle" | "Eat" | "Walk" | "LayEgg" | "Happy" | "Scared" | "Dead"
 export type Area = { minX: number, maxX: number, minZ: number, maxZ: number }
 export type Step = {
 	action: Action,
@@ -23,6 +23,7 @@ local WALK_SPEED = 2 -- studs per second
 local MIN_WALK = 3 -- studs; a shorter walk looks like a twitch
 local EAT_SECONDS = 3.2 -- one round of the Eat clip
 local LAY_SECONDS = 4 -- the whole LayEgg clip
+local UNTIL_TOLD_SECONDS = 3600
 
 local ChickenBehavior = {}
 
@@ -54,7 +55,7 @@ end
 
 function ChickenBehavior.next(step: Step, now: number, area: Area, random: () -> number): Step
 	local x, z = ChickenBehavior.position(step, now)
-	if step.action == "Walk" or step.action == "LayEgg" or step.action == "Happy" then
+	if step.action ~= "Idle" and step.action ~= "Eat" then
 		return rest(x, z, now, random)
 	end
 
@@ -77,6 +78,17 @@ end
 function ChickenBehavior.layEgg(step: Step, now: number): Step
 	local x, z = ChickenBehavior.position(step, now)
 	return stay("LayEgg", x, z, now, LAY_SECONDS)
+end
+
+-- Until the caller ends it.
+function ChickenBehavior.scared(step: Step, now: number): Step
+	local x, z = ChickenBehavior.position(step, now)
+	return stay("Scared", x, z, now, UNTIL_TOLD_SECONDS)
+end
+
+function ChickenBehavior.dead(step: Step, now: number, seconds: number): Step
+	local x, z = ChickenBehavior.position(step, now)
+	return stay("Dead", x, z, now, seconds)
 end
 
 function ChickenBehavior.happy(step: Step, now: number): Step

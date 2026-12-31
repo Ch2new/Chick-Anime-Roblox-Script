@@ -63,6 +63,30 @@ The clock and the weather are shared by the whole server, and their numbers are 
 `ClockTime`. To test, admins can use the console commands `skiptime` and
 `setweather Sunny`, `Rain` or `Storm`.
 
+## Threats and weapons
+
+At night, snakes and a ghost (ผีตานี) come to the farm of each player who is online. How many,
+how strong they are and how long a chicken stays dead are in `src/shared/Config.luau`. To test,
+admins can use the console commands `sendthreat Snake` and `sendthreat Ghost`. Threats leave by
+day, so use `skiptime` to get to a night first.
+
+The models are only in the place file, and these names must stay:
+
+- `ReplicatedStorage.Threats` has the MeshParts `SnakeHead`, `SnakeBody` and `Ghost`.
+- `ServerStorage.Weapons` has the Tools `Stick`, `WaterGun` and `Flashlight`.
+- `BananaClumps` in `FarmBuild` is where the ghost comes from. Without it, the ghost comes from
+  the edge of the yard, like the snakes.
+
+They are made in `art/threats` by `build.py`. After changing it, in that folder:
+
+1. `blender -b --factory-startup --python-exit-code 1 -P build.py` builds the models.
+2. `lune run pack_roblox.luau` packs them for Studio.
+3. Follow `import_roblox.luau` to upload them and replace the models.
+
+Players can revive a dead chicken at once for Robux. That needs a Developer Product, for 10
+Robux, whose ID goes in `Config.reviveProductId`. While it is 0, the button is hidden and
+players can only wait.
+
 ## Sounds and images
 
 `src/client/sounds.luau` lists every sound. They are public ones from the Creator Store. An

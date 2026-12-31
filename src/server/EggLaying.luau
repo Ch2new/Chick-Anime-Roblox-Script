@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Flocks = require(ReplicatedStorage.Shared.Flocks)
 local Types = require(ReplicatedStorage.Shared.Types)
+local ChickenLife = require(script.Parent.ChickenLife)
 
 local EggLaying = {}
 
@@ -32,9 +33,9 @@ end
 -- Time for the chicken to be happy and then sit down to lay.
 local SECONDS_AFTER_PETTING = Flocks.happySeconds + Flocks.secondsBeforeEgg
 
--- False if it was already petted for its next egg, or is about to lay it.
+-- False if it was already petted for its next egg, is about to lay it, or is dead.
 function EggLaying.canPet(chicken: Types.Chicken): boolean
-	return not chicken.petted and chicken.secondsUntilEgg > SECONDS_AFTER_PETTING
+	return ChickenLife.isAlive(chicken) and not chicken.petted and chicken.secondsUntilEgg > SECONDS_AFTER_PETTING
 end
 
 -- Brings the next egg closer. False, changing nothing, if the chicken can't be petted.

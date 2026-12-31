@@ -12,4 +12,9 @@ return table.freeze({
 	coins = "rbxassetid://127645268874265",
 	rain = "rbxassetid://1516791621", -- loops
 	thunder = "rbxassetid://12222030",
+	hit = "rbxassetid://12222124",
+	-- Pro Sound Effects, from Roblox
+	hiss = "rbxassetid://9120049821",
+	ghost = "rbxassetid://9120697982",
+	squirt = "rbxassetid://9119520616",
 })

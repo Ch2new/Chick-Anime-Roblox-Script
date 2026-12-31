@@ -21,6 +21,11 @@ export type CropName =
 
 export type Weather = "Sunny" | "Rain" | "Storm"
 
+-- The threats (ศัตรู) of the MVP (D15).
+export type ThreatKind = "Snake" | "Ghost"
+
+export type WeaponName = "Stick" | "WaterGun" | "Flashlight"
+
 export type Chicken = {
 	breed: Breed,
 	rarity: Rarity,
@@ -29,6 +34,8 @@ export type Chicken = {
 	-- Whether its next egg was already sped up by petting. Missing means no, so saves from
 	-- before petting need no migration.
 	petted: boolean?,
+	-- Online seconds until a dead chicken is alive again (D07). Missing means it is alive.
+	secondsUntilRevival: number?,
 }
 
 export type Egg = {
@@ -69,6 +76,9 @@ export type PlayerData = {
 	bag: number, -- the bag's index in Config.bags
 	-- Keyed by "<field>-<cell>". A missing entry is an empty cell.
 	crops: { [string]: PlantedCrop },
+	hasWaterGun: boolean,
+	-- Revivals paid for with Robux when no chicken was dead any more, to use later.
+	savedRevivals: number,
 	-- The latest Robux purchases given to the player, so that none is given twice.
 	purchaseIds: { string },
 }
@@ -88,6 +98,8 @@ export type PlayerDataSnapshot = {
 	fields: number,
 	bag: number,
 	bagSlotsUsed: number,
+	hasWaterGun: boolean,
+	savedRevivals: number,
 }
 
 export type Reply = { ok: boolean, reason: string? }
