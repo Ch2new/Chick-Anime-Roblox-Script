@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local React = require(ReplicatedStorage.Packages.React)
 local cropNames = require(script.Parent.Parent.cropNames)
+local robuxUpgrade = require(script.Parent.Parent.robuxUpgrade)
 local Button = require(script.Parent.Button)
 local ShopList = require(script.Parent.ShopList)
 local theme = require(script.Parent.theme)
@@ -111,6 +112,7 @@ function CropTabs.Bag(props: TabProps)
 			text = `ขยายเป็น {nextBag.slots} ช่อง`,
 			buttons = {
 				Buy = e(Button, {
+					order = 1,
 					disabled = data.money < nextBag.price,
 					size = UDim2.fromOffset(180, theme.tapSize),
 					text = `{nextBag.price} เหรียญ`,
@@ -120,6 +122,18 @@ function CropTabs.Bag(props: TabProps)
 						end, data.bag + 1)
 					end,
 				}),
+				-- No price here: Roblox's window shows it.
+				Robux = if robuxUpgrade.productFor(data, "bag")
+					then e(Button, {
+						order = 2,
+						color = theme.panel,
+						size = UDim2.fromOffset(100, theme.tapSize),
+						text = "Robux",
+						onPress = function()
+							robuxUpgrade.prompt(data, "bag")
+						end,
+					})
+					else nil,
 			},
 		})
 	else

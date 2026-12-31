@@ -61,17 +61,17 @@ export type Field = { price: number, productId: number }
 export type Bag = { slots: number, price: number, productId: number }
 local fields: { Field } = {
 	{ price = 0, productId = 0 }, -- every player has the first
-	{ price = 150, productId = 0 },
-	{ price = 400, productId = 0 },
-	{ price = 1000, productId = 0 },
-	{ price = 2500, productId = 0 },
-	{ price = 6000, productId = 0 },
+	{ price = 150, productId = 3756984989 },
+	{ price = 400, productId = 3756985094 },
+	{ price = 1000, productId = 3756985708 },
+	{ price = 2500, productId = 3756985841 },
+	{ price = 6000, productId = 3756985997 },
 }
 local bags: { Bag } = {
 	{ slots = 4, price = 0, productId = 0 }, -- every player has the first
-	{ slots = 8, price = 200, productId = 0 },
-	{ slots = 12, price = 800, productId = 0 },
-	{ slots = 16, price = 3000, productId = 0 },
+	{ slots = 8, price = 200, productId = 3756986343 },
+	{ slots = 12, price = 800, productId = 3756986499 },
+	{ slots = 16, price = 3000, productId = 3756986645 },
 }
 
 -- How fast crops grow in each weather, and how long it lasts. Good weather comes between rains.

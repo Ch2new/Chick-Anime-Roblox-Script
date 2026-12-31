@@ -836,6 +836,474 @@ test("a map without farms assigns nothing", function()
 	equal(service.get(player), nil)
 end)
 
+-- Crop loop
+-- The real services from join to save: PlayerData, FarmService, CropService, and requests
+-- through RequestService. The 3D side is only names, parents and attributes: nothing here
+-- checks positions, how a plant looks, the price on a sign, or the shop's prompt.
+
+local serde = require("@lune/serde")
+
+-- A part or model: a name, children and attributes.
+local function newInstance(name: string, children: { any }?): any
+	local instance = { Name = name, children = {} :: { any }, attributes = {} :: { [string]: any } } :: any
+	for _, child in children or {} do
+		child.Parent = instance
+		table.insert(instance.children, child)
+	end
+	function instance.FindFirstChild(self, wanted: string, recursive: boolean?): any
+		for _, child in self.children do
+			local found = if child.Name == wanted then child
+				elseif recursive then child:FindFirstChild(wanted, true)
+				else nil
+			if found then
+				return found
+			end
+		end
+		return nil
+	end
+	function instance.FindFirstChildWhichIsA()
+		return nil
+	end
+	function instance.GetDescendants()
+		return {}
+	end
+	function instance.SetAttribute(self, key: string, value: any)
+		self.attributes[key] = value
+	end
+	function instance.GetAttribute(self, key: string)
+		return self.attributes[key]
+	end
+	function instance.Destroy(self)
+		local siblings = if self.Parent then self.Parent.children else nil
+		local index = siblings and table.find(siblings, self)
+		if siblings and index then
+			table.remove(siblings, index)
+		end
+		self.destroyed = true
+	end
+	return instance
+end
+
+-- A copy of FarmBuild: the fields, their cells, and the covers of the locked ones.
+local function newCropBuild(): any
+	local soils: { [string]: any }, signs: { any } = {}, {}
+	local fields = {}
+	for field = 1, #Config.fields do
+		local cells = {}
+		for cell = 1, Config.cellsPerField do
+			local soil = newInstance("Soil")
+			function soil.FindFirstChildWhichIsA()
+				return { WorldCFrame = "top of the soil" }
+			end
+			soils[`{field}-{cell}`] = soil
+			table.insert(cells, newInstance(string.format("Cell%02d", cell), { soil }))
+		end
+		local parts = { newInstance("Cells", cells) }
+		if field > 1 then
+			signs[field] = newInstance("SignBoard")
+			table.insert(parts, newInstance("Locked", { signs[field] }))
+		end
+		table.insert(fields, newInstance(string.format("Step%02d_Field%02d", field, field), parts))
+	end
+	local build = newInstance("FarmBuild", { newInstance("CropArea", fields) })
+	build.soils, build.signs = soils, signs
+	function build.PivotTo() end
+	return build
+end
+
+local function newCropServer()
+	local state = { now = 0 }
+	local players: { any } = {}
+	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
+	function Players.GetPlayers()
+		return table.clone(players)
+	end
+
+	local saves: { [string]: string } = {} -- as the DataStore keeps them
+	local store = {
+		StartSessionAsync = function(_, key: string)
+			local profile = newProfile(if saves[key] then serde.decode("json", saves[key]) else Schema.template())
+			local endSession = profile.EndSession
+			function profile.EndSession(self)
+				saves[key] = serde.encode("json", self.Data)
+				endSession(self)
+			end
+			return profile
+		end,
+	}
+
+	local plants: { any } = {}
+	local vegetables = newInstance("Vegetables")
+	function vegetables.FindFirstChild(_, name: string)
+		return {
+			Clone = function()
+				local plant = newInstance(name)
+				function plant.PivotTo() end
+				table.insert(plants, plant)
+				return plant
+			end,
+		}
+	end
+
+	local tags: { [any]: string } = {}
+	local handlers: { [string]: (...any) -> any } = {}
+	local sends: { [any]: number } = {}
+	local loop: thread? = nil
+
+	local load = newLoader({
+		["ServerPackages/ProfileStore"] = {
+			New = function()
+				return store
+			end,
+		},
+		["Packages/Signal"] = { new = newSignal },
+		["src/shared/Remotes"] = {
+			requests = load("src/shared/Remotes").requests,
+			onRequest = function(name: string, callback)
+				handlers[name] = callback
+			end,
+			fireClient = function(_name, player)
+				sends[player] = (sends[player] or 0) + 1
+			end,
+		},
+	}, {
+		Players = Players,
+		RunService = {
+			IsStudio = function()
+				return false
+			end,
+		},
+		CollectionService = {
+			AddTag = function(_, part, tag: string)
+				tags[part] = tag
+			end,
+		},
+		ReplicatedStorage = {
+			FindFirstChild = function(_, name: string)
+				return if name == "Vegetables" then vegetables else nil
+			end,
+		},
+		ServerStorage = {
+			FindFirstChild = function()
+				return { Clone = newCropBuild }
+			end,
+		},
+		Workspace = {
+			FindFirstChild = function()
+				return {
+					GetChildren = function()
+						return { newFarm("Farm1"), newFarm("Farm2") }
+					end,
+				}
+			end,
+			GetServerTimeNow = function()
+				return state.now
+			end,
+		},
+	}, function()
+		return state.now
+	end, {
+		-- CropService's timer: it runs until it waits, and tick() resumes it.
+		task = {
+			spawn = function(callback)
+				loop = coroutine.create(callback)
+				assert(coroutine.resume(loop :: thread))
+			end,
+			wait = function()
+				coroutine.yield()
+			end,
+		},
+	})
+
+	local services = {}
+	for _, name in { "PlayerDataService", "FarmService", "RequestService", "CropService" } do
+		table.insert(services, load(`src/server/Services/{name}`))
+	end
+	for _, service in services do
+		service.init()
+	end
+	for _, service in services do
+		service.start()
+	end
+
+	local PlayerData = load("src/server/PlayerData")
+	local PlayerDataService, FarmService = services[1], services[2]
+	local server = { sends = sends, tags = tags }
+
+	function server.join(userId: number): any
+		local player = { UserId = userId, Name = `player{userId}`, Parent = Players :: any, Kick = function() end }
+		table.insert(players, player)
+		Players.PlayerAdded:Fire(player)
+		return player
+	end
+	function server.leave(player: any)
+		table.remove(players, assert(table.find(players, player)))
+		player.Parent = nil
+		Players.PlayerRemoving:Fire(player)
+	end
+	-- One turn of the timer, `seconds` after the last one.
+	function server.tick(seconds: number)
+		state.now += seconds
+		assert(coroutine.resume(loop :: thread))
+	end
+	function server.ask(player: any, name: string, ...: any): any
+		return handlers[name](player, ...)
+	end
+	-- Asks, and expects a yes.
+	function server.act(player: any, name: string, ...: any)
+		local reply = handlers[name](player, ...)
+		if not reply.ok then
+			error(`{name} was refused: {reply.reason}`, 2)
+		end
+	end
+	function server.data(player: any): any
+		return PlayerData.get(player)
+	end
+	function server.addMoney(player: any, amount: number)
+		equal(PlayerDataService.addMoney(player, amount), true)
+	end
+	function server.build(player: any): any
+		return FarmService.getBuild(player)
+	end
+	-- The names of the plant models standing in a cell.
+	function server.plantsIn(player: any, key: string): string
+		local names = {}
+		local cell = server.build(player).soils[key].Parent
+		for _, plant in plants do
+			if plant.Parent == cell and not plant.destroyed then
+				table.insert(names, plant.Name)
+			end
+		end
+		return table.concat(names, " ")
+	end
+	return server
+end
+
+-- Equal all the way down.
+local function same(a: any, b: any): boolean
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
+	for key, value in a do
+		if not same(value, b[key]) then
+			return false
+		end
+	end
+	for key in b do
+		if a[key] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+test("crop loop: from the starter seeds to a second field and a bigger bag", function()
+	local server = newCropServer()
+	local player = server.join(1)
+	local lettuce = Config.crops.Lettuce
+	local goal = Config.fields[2].price + Config.bags[2].price
+	equal(server.data(player).seeds.Lettuce, Config.starterSeeds.amount)
+
+	local rounds = 0
+	while server.data(player).money < goal do
+		rounds += 1
+		assert(rounds <= 100, "the loop does not earn money")
+		server.tick(2) -- also refills the request allowance
+		local seeds = server.data(player).seeds.Lettuce or 0
+		if seeds < Config.cellsPerField then
+			server.act(player, "BuySeeds", "Lettuce", Config.cellsPerField - seeds)
+		end
+		for cell = 1, Config.cellsPerField do
+			server.act(player, "Plant", 1, cell, "Lettuce")
+		end
+		equal(server.plantsIn(player, "1-1"), "Veg_Lettuce_S1")
+		server.tick(lettuce.growSeconds)
+		equal(server.plantsIn(player, "1-1"), "Veg_Lettuce_S3")
+		equal(server.build(player).soils["1-1"]:GetAttribute("Stage"), 3)
+		for cell = 1, Config.cellsPerField do
+			server.act(player, "Harvest", 1, cell)
+		end
+		equal(server.plantsIn(player, "1-1"), "")
+		equal(server.build(player).soils["1-1"]:GetAttribute("Crop"), nil)
+		equal(server.data(player).vegetables.Lettuce, Config.cellsPerField)
+		local before = server.data(player).money
+		server.act(player, "SellVegetables")
+		equal(server.data(player).money, before + Config.cellsPerField * lettuce.sellPrice)
+	end
+
+	server.tick(2)
+	local money = server.data(player).money
+	equal(server.build(player).soils["2-1"]:GetAttribute("Owner"), nil)
+	server.act(player, "BuyField", 2)
+	server.act(player, "BuyBag", 2)
+	equal(server.data(player).money, money - Config.fields[2].price - Config.bags[2].price)
+	equal(server.data(player).fields, 2)
+	equal(server.data(player).bag, 2)
+	equal(server.build(player).signs[2].Parent.destroyed, true)
+
+	-- The new field grows crops like the first.
+	server.addMoney(player, lettuce.seedPrice)
+	server.act(player, "BuySeeds", "Lettuce", 1)
+	server.act(player, "Plant", 2, 1, "Lettuce")
+	server.tick(lettuce.growSeconds)
+	server.act(player, "Harvest", 2, 1)
+end)
+
+test("crop loop: leaving and joining again keeps crops, seeds, vegetables, fields and bag", function()
+	local server = newCropServer()
+	local player = server.join(1)
+	server.addMoney(player, 1000)
+	server.act(player, "BuyField", 2)
+	server.act(player, "BuyBag", 2)
+	server.act(player, "BuySeeds", "Pumpkin", 3)
+	server.act(player, "Plant", 1, 1, "Lettuce")
+	server.tick(Config.crops.Lettuce.growSeconds)
+	server.act(player, "Harvest", 1, 1)
+	server.act(player, "Plant", 1, 2, "Lettuce") -- ripe when they leave
+	server.tick(Config.crops.Lettuce.growSeconds)
+	server.act(player, "Plant", 2, 9, "Pumpkin") -- still growing
+	server.tick(100)
+
+	local saved = server.data(player)
+	local left = Config.crops.Pumpkin.growSeconds - 100
+	equal(saved.crops["2-9"].secondsRemaining, left)
+	local build = server.build(player)
+	server.leave(player)
+	equal(build.destroyed, true)
+	equal(server.data(player), nil)
+	server.tick(3600) -- crops do not grow offline (D05)
+
+	local again = server.join(1)
+	local data = server.data(again)
+	assert(data ~= saved, "the data should be read from the save")
+	for _, key in { "money", "seeds", "vegetables", "fields", "bag", "crops" } do
+		if not same(data[key], saved[key]) then
+			error(`{key} changed`)
+		end
+	end
+	equal(data.crops["2-9"].secondsRemaining, left)
+	equal(data.seeds.Pumpkin, 2)
+	equal(data.vegetables.Lettuce, 1)
+
+	-- The new farm shows them again, and the timer carries on.
+	server.tick(1)
+	local soil = server.build(again).soils["2-9"]
+	equal(soil:GetAttribute("Crop"), "Pumpkin")
+	equal(soil:GetAttribute("Stage"), 1)
+	equal(data.crops["2-9"].secondsRemaining, left - 1)
+	equal(soil:GetAttribute("RipeAt"), 3600 + 2 * Config.crops.Lettuce.growSeconds + 100 + 1 + left - 1)
+	equal(server.plantsIn(again, "2-9"), "Veg_Pumpkin_S1")
+	equal(server.plantsIn(again, "1-2"), "Veg_Lettuce_S3")
+	server.act(again, "Harvest", 1, 2)
+end)
+
+test("crop loop: one player's requests never touch another's data or farm (D17)", function()
+	local server = newCropServer()
+	local a, b = server.join(1), server.join(2)
+	server.act(a, "Plant", 1, 1, "Lettuce")
+	server.act(a, "Plant", 1, 2, "Lettuce")
+	server.tick(Config.crops.Lettuce.growSeconds)
+
+	-- Every usable part carries its owner, which is what the client goes by.
+	for _, player in { a, b } do
+		for _, soil in server.build(player).soils do
+			if server.tags[soil] then
+				equal(server.tags[soil], "CropCell")
+				equal(soil:GetAttribute("Owner"), player.UserId)
+			end
+		end
+		for _, sign in server.build(player).signs do
+			equal(server.tags[sign], "FieldSign")
+			equal(sign:GetAttribute("Owner"), player.UserId)
+		end
+	end
+
+	local before = serde.decode("json", serde.encode("json", server.data(a)))
+	local sent = server.sends[a]
+	local soil = server.build(a).soils["1-1"]
+	local attributes = table.clone(soil.attributes)
+
+	-- A's ripe cells are empty cells to B.
+	equal(server.ask(b, "Harvest", 1, 1).reason, "NotRipe")
+	-- No request can name another player.
+	equal(server.ask(b, "Harvest", 1, 1, a.UserId).reason, "BadArguments")
+	equal(server.ask(b, "SellVegetables", a.UserId).reason, "BadArguments")
+	equal(server.ask(b, "SellVegetables").reason, "NothingToSell")
+	server.act(b, "Plant", 1, 1, "Lettuce")
+	server.act(b, "SellSeeds", "Lettuce")
+	server.addMoney(b, 1000)
+	server.act(b, "BuySeeds", "Kale", 1)
+	server.act(b, "BuyField", 2)
+	server.act(b, "BuyBag", 2)
+	server.tick(Config.crops.Lettuce.growSeconds)
+	server.act(b, "Harvest", 1, 1)
+	server.act(b, "SellVegetables")
+
+	assert(same(server.data(a), before), "A's data changed")
+	equal(server.sends[a], sent)
+	assert(same(soil.attributes, attributes), "A's cell changed")
+	equal(server.plantsIn(a, "1-1"), "Veg_Lettuce_S3")
+	equal(server.plantsIn(a, "1-2"), "Veg_Lettuce_S3")
+	equal(server.build(a).signs[2].Parent.destroyed, nil)
+end)
+
+test("crop loop: the client only makes buttons on the player's own parts (D17)", function()
+	local tagged = { newInstance("Soil"), newInstance("Soil") }
+	tagged[1]:SetAttribute("Owner", 1)
+	tagged[2]:SetAttribute("Owner", 2)
+	local addedLater, removed = newSignal(), newSignal()
+	local shopPrompts = { newInstance("Prompt"), newInstance("Prompt") }
+	local triggered = {}
+	for index, prompt in shopPrompts do
+		prompt:SetAttribute("OwnerUserId", index)
+		prompt.Triggered = {
+			Connect = function()
+				table.insert(triggered, index)
+			end,
+		}
+	end
+	local client = newLoader(nil, {
+		Players = { LocalPlayer = { UserId = 1 } },
+		CollectionService = {
+			GetInstanceAddedSignal = function()
+				return addedLater
+			end,
+			GetInstanceRemovedSignal = function()
+				return removed
+			end,
+			GetTagged = function(_, tag: string)
+				return if tag == "ShopPrompt" then shopPrompts else tagged
+			end,
+		},
+	})
+
+	-- CropController and FieldController make their prompts only in this callback.
+	local own, gone = {}, {}
+	client("src/client/watchOwnParts")("CropCell", function(part)
+		table.insert(own, part)
+	end, function(part)
+		table.insert(gone, part)
+	end)
+	local theirs, mine = newInstance("Soil"), newInstance("Soil")
+	theirs:SetAttribute("Owner", 2)
+	mine:SetAttribute("Owner", 1)
+	addedLater:Fire(theirs)
+	addedLater:Fire(mine)
+	addedLater:Fire(mine)
+	equal(#own, 2)
+	equal(own[1], tagged[1])
+	equal(own[2], mine)
+	removed:Fire(theirs)
+	removed:Fire(mine)
+	equal(#gone, 1)
+	equal(gone[1], mine)
+
+	client("src/client/ShopController").start()
+	equal(shopPrompts[1].Enabled, true)
+	equal(shopPrompts[2].Enabled, false)
+	equal(table.concat(triggered, ","), "1")
+end)
+
 -- Crops
 
 -- A save as a player first gets it: one field and the starter seeds.
@@ -1341,6 +1809,330 @@ test("the stick and flashlight are free, and the water gun costs 300, once", fun
 	_, reason = Weapons.buyWaterGun(data)
 	equal(reason, "AlreadyOwned")
 	equal(data.money, 400)
+end)
+
+-- PurchaseService
+
+local deepCopy = load("src/server/deepCopy")
+
+-- Config with made-up product IDs, or with none yet if `noProducts`.
+local function withProducts(noProducts: boolean?)
+	local config = table.clone(Config) :: any
+	config.fields, config.bags = {}, {}
+	config.reviveProductId = if noProducts then 0 else 300
+	for index, field in Config.fields do
+		config.fields[index] = table.clone(field) :: any
+		config.fields[index].productId = if noProducts or index == 1 then 0 else 100 + index
+	end
+	for index, bag in Config.bags do
+		config.bags[index] = table.clone(bag) :: any
+		config.bags[index].productId = if noProducts or index == 1 then 0 else 200 + index
+	end
+	return config
+end
+
+local FIELD_PRODUCT, BAG_PRODUCT, REVIVE_PRODUCT = 102, 202, 300
+
+-- A signal that can also be waited on, as ProfileStore's can.
+local function newWaitSignal()
+	local listeners = {} :: { any }
+	local waiting = {} :: { thread }
+	return {
+		Connect = function(_, listener)
+			table.insert(listeners, listener)
+		end,
+		Wait = function(_)
+			table.insert(waiting, coroutine.running())
+			return coroutine.yield()
+		end,
+		Fire = function(_, ...)
+			for _, listener in listeners do
+				listener(...)
+			end
+			local resume = waiting
+			waiting = {}
+			for _, thread in resume do
+				task.spawn(thread, ...)
+			end
+		end,
+	}
+end
+
+-- One server with PurchaseService, the real PlayerData and a fake DataStore. `store.saved`
+-- is what the DataStore holds, and saves fail while `store.failing` is true.
+local function newPurchaseServer(store: any)
+	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
+	local player = { UserId = 1, Name = "player", Parent = Players :: any }
+	function player.Kick() end
+	function Players.GetPlayers()
+		return { player }
+	end
+	function Players.GetPlayerByUserId(_, userId: number)
+		return if userId == player.UserId and player.Parent == Players then player else nil
+	end
+
+	local profile = newProfile(deepCopy(store.saved)) :: any
+	profile.LastSavedData = deepCopy(store.saved)
+	profile.OnAfterSave = newWaitSignal()
+	local function write()
+		if not store.failing then
+			store.saved = deepCopy(profile.Data)
+			profile.LastSavedData = deepCopy(profile.Data)
+			profile.OnAfterSave:Fire(profile.LastSavedData)
+		end
+	end
+	function profile.Save()
+		write()
+	end
+	-- ProfileStore repeats the last save until it works; see leave() and write().
+	function profile.EndSession(self)
+		if self.active then
+			self.active = false
+			self.OnSessionEnd:Fire()
+			write()
+		end
+	end
+
+	local MarketplaceService = {} :: any
+	function MarketplaceService.PromptProductPurchase() end
+	local handlers = {} :: { [string]: any }
+	local loader = newLoader({
+		["src/shared/Config"] = withProducts(),
+		["src/shared/Remotes"] = { fireClient = function() end },
+		["src/server/Services/RequestService"] = {
+			handle = function(name, handler)
+				handlers[name] = handler
+			end,
+		},
+		["Packages/Signal"] = { new = newSignal },
+		["ServerPackages/ProfileStore"] = {
+			New = function()
+				return {
+					StartSessionAsync = function()
+						return profile
+					end,
+				}
+			end,
+		},
+	}, {
+		Players = Players,
+		MarketplaceService = MarketplaceService,
+		RunService = {
+			IsStudio = function()
+				return false
+			end,
+		},
+	})
+	local purchases = loader("src/server/Services/PurchaseService")
+	purchases.init()
+	purchases.start()
+	loader("src/server/PlayerData").start()
+
+	local server = {}
+	server.data = function()
+		return profile.Data
+	end
+	-- Returns a table whose `decision` is filled in once ProcessReceipt returns.
+	server.receive = function(purchaseId: string, productId: number)
+		local result = {} :: { decision: string? }
+		task.spawn(function()
+			result.decision = MarketplaceService.ProcessReceipt({
+				PlayerId = player.UserId,
+				ProductId = productId,
+				PurchaseId = purchaseId,
+			})
+		end)
+		return result
+	end
+	server.request = function(name: string, ...)
+		return handlers[name](player, ...)
+	end
+	server.autoSave = write
+	server.leave = function()
+		Players.PlayerRemoving:Fire(player)
+		player.Parent = nil
+	end
+	return server
+end
+
+local function newStore()
+	local data = Schema.template()
+	Schema.grantStarter(data)
+	return { saved = data :: any, failing = false }
+end
+
+test("a repeated receipt gives once, also after a rejoin", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	equal(server.receive("a", FIELD_PRODUCT).decision, "PurchaseGranted")
+	equal(server.receive("a", FIELD_PRODUCT).decision, "PurchaseGranted")
+	equal(server.data().fields, 2)
+	server.leave()
+
+	local again = newPurchaseServer(store)
+	equal(again.receive("a", FIELD_PRODUCT).decision, "PurchaseGranted")
+	equal(again.data().fields, 2)
+	equal(again.receive("b", BAG_PRODUCT).decision, "PurchaseGranted")
+	equal(again.data().bag, 2)
+end)
+
+test("a revival bought with Robux brings back the chicken it was for, once", function()
+	local store = newStore()
+	store.saved.chickens = newStock().chickens
+	store.saved.chickens["3"] = newChicken("Common", 15)
+	ChickenLife.kill(store.saved, "1")
+	ChickenLife.kill(store.saved, "2")
+	local server = newPurchaseServer(store)
+	equal(server.request("ReviveChicken", "3"), false)
+	equal(server.request("ReviveChicken", "1"), true)
+	equal(ChickenLife.isAlive(server.data().chickens["1"]), false)
+	equal(server.receive("a", REVIVE_PRODUCT).decision, "PurchaseGranted")
+	equal(server.receive("a", REVIVE_PRODUCT).decision, "PurchaseGranted")
+	equal(ChickenLife.isAlive(server.data().chickens["1"]), true)
+	equal(ChickenLife.isAlive(server.data().chickens["2"]), false)
+	equal(server.data().savedRevivals, 0)
+end)
+
+test("the same receipt twice at once gives once", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	store.failing = true
+	local first = server.receive("a", FIELD_PRODUCT)
+	local second = server.receive("a", FIELD_PRODUCT)
+	equal(server.data().fields, 2)
+	equal(first.decision, nil)
+	equal(second.decision, nil)
+	store.failing = false
+	server.autoSave()
+	equal(first.decision, "PurchaseGranted")
+	equal(second.decision, "PurchaseGranted")
+	equal(server.data().fields, 2)
+	equal(#server.data().purchaseIds, 1)
+end)
+
+test("a player with every step is not granted, and nothing changes", function()
+	local store = newStore()
+	store.saved.fields = #Config.fields
+	store.saved.bag = #Config.bags
+	local server = newPurchaseServer(store)
+	equal(server.receive("a", FIELD_PRODUCT).decision, "NotProcessedYet")
+	equal(server.receive("b", BAG_PRODUCT).decision, "NotProcessedYet")
+	equal(server.data().fields, #Config.fields)
+	equal(server.data().bag, #Config.bags)
+	equal(#server.data().purchaseIds, 0)
+end)
+
+test("a purchase is not granted until a save succeeds", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	store.failing = true
+	local result = server.receive("a", FIELD_PRODUCT)
+	equal(result.decision, nil)
+	equal(store.saved.fields, 1)
+	store.failing = false
+	server.autoSave()
+	equal(result.decision, "PurchaseGranted")
+	equal(store.saved.fields, 2)
+end)
+
+test("a player who leaves before the save is granted by the last save, once", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	store.failing = true
+	local result = server.receive("a", FIELD_PRODUCT)
+	server.leave()
+	equal(result.decision, nil)
+	store.failing = false
+	server.autoSave() -- ProfileStore's repeat of the last save
+	equal(result.decision, "PurchaseGranted")
+
+	local again = newPurchaseServer(store)
+	equal(again.receive("a", FIELD_PRODUCT).decision, "PurchaseGranted")
+	equal(again.data().fields, 2)
+end)
+
+test("a receipt for a player who is not in the game waits for another time", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	server.leave()
+	equal(server.receive("a", FIELD_PRODUCT).decision, "NotProcessedYet")
+	equal(store.saved.fields, 1)
+end)
+
+test("after buying a step with money, its Robux product gives the next one", function()
+	local store = newStore()
+	store.saved.money = Config.fields[2].price
+	local server = newPurchaseServer(store)
+	equal(Crops.buyField(server.data(), 2), true)
+	equal(server.receive("a", FIELD_PRODUCT).decision, "PurchaseGranted")
+	equal(server.data().fields, 3)
+end)
+
+test("an unknown product is not granted", function()
+	local store = newStore()
+	local server = newPurchaseServer(store)
+	equal(server.receive("a", 999).decision, "NotProcessedYet")
+	equal(server.data().fields, 1)
+	equal(server.data().bag, 1)
+end)
+
+test("every upgrade after the first has its own Developer Product", function()
+	local seen = {}
+	for _, steps in { Config.fields, Config.bags } :: { any } do
+		for index, step in steps do
+			equal(step.productId ~= 0, index > 1)
+			if index > 1 then
+				equal(seen[step.productId], nil)
+				seen[step.productId] = true
+			end
+		end
+	end
+end)
+
+-- robuxUpgrade (client)
+
+local function newRobuxUpgrade(config: any)
+	local state = { now = 0, prompted = {} :: { number } }
+	local helper = newLoader({ ["src/shared/Config"] = config }, {
+		Players = { LocalPlayer = "me" },
+		MarketplaceService = {
+			PromptProductPurchase = function(_, _player, productId: number)
+				table.insert(state.prompted, productId)
+			end,
+		},
+	}, function()
+		return state.now
+	end)("src/client/robuxUpgrade")
+	return helper, state
+end
+
+test("the Robux window opens for the next step, once for a double tap", function()
+	local helper, state = newRobuxUpgrade(withProducts())
+	local data = { fields = 2, bag = 1 }
+	equal(helper.productFor(data, "fields"), 103)
+	equal(helper.productFor(data, "bag"), 202)
+	helper.prompt(data, "fields")
+	helper.prompt(data, "fields")
+	equal(#state.prompted, 1)
+	equal(state.prompted[1], 103)
+	state.now = 5
+	helper.prompt(data, "bag")
+	equal(state.prompted[2], 202)
+end)
+
+test("the Robux window never opens without a product or a next step", function()
+	local maxed = { fields = #Config.fields, bag = #Config.bags }
+	for _, case in {
+		{ config = withProducts(true), data = { fields = 1, bag = 1 } },
+		{ config = withProducts(), data = maxed },
+	} :: { any } do
+		local helper, state = newRobuxUpgrade(case.config)
+		for _, upgrade in { "fields", "bag" } do
+			equal(helper.productFor(case.data, upgrade), nil)
+			helper.prompt(case.data, upgrade)
+		end
+		equal(#state.prompted, 0)
+	end
 end)
 
 if failures > 0 then
