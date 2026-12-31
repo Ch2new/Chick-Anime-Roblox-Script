@@ -8,35 +8,26 @@ Install the packages first:
 wally install
 ```
 
-## Developer console and top bar
+## The map
 
-Cmdr provides the developer and admin command console. Add trusted Roblox user IDs
-to `src/server/AdminUserIds.luau`; only the users listed there are authorized. Press F2
-in-game to open the console. Server-side permission checks apply to every command.
+The map is built in Roblox Studio and saved in the place file. Rojo syncs code only: it
+does not manage `Workspace` or `Lighting`, so it never overwrites the map. Work in the
+team's published place, not in a place made by `rojo build`, which has no map.
 
-TopbarPlus is installed as `ReplicatedStorage.Packages.TopbarPlus` for future
-top-bar buttons. No buttons are created until your game needs them.
+The server gives each player a farm from this layout:
 
-## Player data
+- A folder `Workspace.Farms` with 6 models, `Farm1` to `Farm6`: the empty farms.
+- Each model has a `SpawnLocation` somewhere inside, with `Neutral` on.
+- A model `ServerStorage.FarmBuild`: what is built on a farm when a player gets it, and
+  removed when they leave. The server moves its pivot onto the farm's pivot, so set both
+  with "Edit Pivot" at the same place relative to the farm.
 
-Studio uses a mock store by default, so saves are lost when the test stops. To test
-leaving and rejoining, enable Studio access to API services in a published place, then
-set the boolean attribute `UseDevDataStore` to true on `ServerScriptService`. Studio then
-saves to `PlayerDataDev` and never touches live players' data.
-
-Admins can run `showdata`, `resetdata` and `addmoney` in the console.
-
-## Tests
-
-The server logic that does not need Studio is tested with Lune:
-
-```bash
-lune run tests/run.luau
-```
+Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
+per farm.
 
 ## Building
 
-To build the place from scratch, use:
+To build a code-only place from scratch, use:
 
 ```bash
 rojo build -o "Chick-Anime-Roblox-Script.rbxlx"

@@ -9,6 +9,7 @@ type Service = { init: () -> (), start: () -> () }
 
 local services: { Service } = {
 	require(script.Services.PlayerDataService),
+	require(script.Services.FarmService),
 	require(script.Services.RequestService),
 	require(script.Services.CmdrService),
 	require(script.Services.DebugService),

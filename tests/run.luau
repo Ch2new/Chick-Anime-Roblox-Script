@@ -421,6 +421,161 @@ test("addMoney only accepts whole numbers above zero", function()
 	equal(state.data.money, Config.startingMoney + 10)
 end)
 
+-- FarmService
+
+-- A farm in the map: a model with a SpawnLocation somewhere inside.
+local function newFarm(name: string)
+	local spawn = { farm = name, Neutral = true, Enabled = true }
+	return {
+		Name = name,
+		spawn = spawn,
+		GetPivot = function()
+			return `pivot of {name}`
+		end,
+		FindFirstChildWhichIsA = function(_, className: string, recursive: boolean?)
+			return if className == "SpawnLocation" and recursive then spawn else nil
+		end,
+	}
+end
+
+-- ServerStorage.FarmBuild: what gets built on a farm. Records each copy made.
+local function newFarmBuild()
+	local copies = {} :: { any }
+	local template = {
+		Clone = function()
+			local copy = { destroyed = false } :: any
+			function copy.PivotTo(self, pivot)
+				self.pivot = pivot
+			end
+			function copy.Destroy(self)
+				self.destroyed = true
+			end
+			table.insert(copies, copy)
+			return copy
+		end,
+	}
+	return template, copies
+end
+
+-- Starts FarmService on a map with these farms; nil means no Farms folder.
+local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?)
+	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
+	function Players.GetPlayers()
+		return playersAlreadyIn or {}
+	end
+	local folder = farms and {
+		GetChildren = function()
+			return table.clone(farms)
+		end,
+	}
+	local service = newLoader(nil, {
+		Players = Players,
+		ServerStorage = {
+			FindFirstChild = function(_, name: string)
+				return if name == "FarmBuild" then farmBuild else nil
+			end,
+		},
+		Workspace = {
+			FindFirstChild = function(_, name: string)
+				return if name == "Farms" then folder else nil
+			end,
+		},
+	})("src/server/Services/FarmService")
+	service.init()
+	service.start()
+	return service, Players
+end
+
+local function sixFarms()
+	local farms = {}
+	-- Out of order, as GetChildren may be.
+	for _, index in { 4, 1, 6, 2, 5, 3 } do
+		table.insert(farms, newFarm(`Farm{index}`))
+	end
+	return farms
+end
+
+test("six players each get their own farm and spawn there", function()
+	local service, Players = startFarms(sixFarms())
+	local taken = {}
+	for index = 1, 6 do
+		local player = { Name = `player{index}` } :: any
+		Players.PlayerAdded:Fire(player)
+		local farm = service.get(player)
+		equal(farm.Name, `Farm{index}`)
+		equal(player.RespawnLocation, farm.spawn)
+		equal(taken[farm], nil)
+		taken[farm] = true
+	end
+end)
+
+test("a leaver's farm goes to the next player", function()
+	local service, Players = startFarms(sixFarms())
+	local players = {}
+	for index = 1, 6 do
+		players[index] = { Name = `player{index}` } :: any
+		Players.PlayerAdded:Fire(players[index])
+	end
+	Players.PlayerRemoving:Fire(players[3])
+	equal(service.get(players[3]), nil)
+
+	local newcomer = { Name = "newcomer" } :: any
+	Players.PlayerAdded:Fire(newcomer)
+	equal(service.get(newcomer).Name, "Farm3")
+end)
+
+test("a farm is built when a player gets it, and cleared when they leave", function()
+	local template, copies = newFarmBuild()
+	local farms = sixFarms()
+	local service, Players = startFarms(farms, nil, template)
+	equal(#copies, 0)
+
+	local player = { Name = "player" } :: any
+	Players.PlayerAdded:Fire(player)
+	equal(#copies, 1)
+	equal(copies[1].Parent, service.get(player))
+	equal(copies[1].pivot, "pivot of Farm1")
+
+	Players.PlayerRemoving:Fire(player)
+	equal(copies[1].destroyed, true)
+
+	Players.PlayerAdded:Fire({ Name = "newcomer" } :: any)
+	equal(#copies, 2)
+	equal(copies[2].destroyed, false)
+end)
+
+test("a player beyond the farms gets none", function()
+	local service, Players = startFarms({ newFarm("Farm1") })
+	local first, second = { Name = "first" } :: any, { Name = "second" } :: any
+	Players.PlayerAdded:Fire(first)
+	Players.PlayerAdded:Fire(second)
+	equal(service.get(second), nil)
+	equal(second.RespawnLocation, nil)
+	Players.PlayerRemoving:Fire(second)
+	equal(service.get(first).Name, "Farm1")
+end)
+
+test("a player already in the game gets a farm, and respawns there if already spawned", function()
+	local respawns = 0
+	local player = {
+		Name = "early",
+		Character = {},
+		LoadCharacterAsync = function()
+			respawns += 1
+		end,
+	} :: any
+	local service = startFarms(sixFarms(), { player })
+	equal(service.get(player).Name, "Farm1")
+	equal(respawns, 1)
+end)
+
+test("a map without farms assigns nothing", function()
+	local service, Players = startFarms(nil)
+	local player = { Name = "player" } :: any
+	Players.PlayerAdded:Fire(player)
+	equal(service.get(player), nil)
+end)
+
 if failures > 0 then
 	print(`{failures} failed`)
 	process.exit(1)
