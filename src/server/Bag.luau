@@ -13,16 +13,9 @@ local function slotsFor(count: number): number
 	return math.ceil(count / Config.itemsPerSlot)
 end
 
-function Bag.slotsUsed(data: Types.PlayerData): number
-	local slots = 0
-	for _, counts in { data.seeds, data.vegetables } do
-		for _, count in counts do
-			slots += slotsFor(count)
-		end
-	end
-
-	-- Eggs stack by rarity only: the player can't see an egg's breed, and its origin
-	-- does not make it a different item.
+-- Eggs stack by rarity only: the player can't see an egg's breed, and its origin does not
+-- make it a different item.
+local function countEggs(data: Types.PlayerData): { [string]: number }
 	local eggs: { [string]: number } = {}
 	for _, byBreed in data.eggs do
 		for _, byRarity in byBreed do
@@ -31,7 +24,18 @@ function Bag.slotsUsed(data: Types.PlayerData): number
 			end
 		end
 	end
-	for _, count in eggs do
+	return eggs
+end
+
+function Bag.slotsUsed(data: Types.PlayerData): number
+	local slots = 0
+	for _, counts in { data.seeds, data.vegetables } do
+		for _, count in counts do
+			slots += slotsFor(count)
+		end
+	end
+
+	for _, count in countEggs(data) do
 		slots += slotsFor(count)
 	end
 	return slots
@@ -47,6 +51,11 @@ function Bag.add(data: Types.PlayerData, counts: { [string]: number }, name: str
 	end
 	counts[name] = had + amount
 	return true
+end
+
+function Bag.hasRoomForEgg(data: Types.PlayerData, rarity: string): boolean
+	local had = countEggs(data)[rarity] or 0
+	return slotsFor(had + 1) == slotsFor(had) or Bag.slotsUsed(data) < Config.bags[data.bag].slots
 end
 
 return Bag

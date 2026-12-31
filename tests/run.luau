@@ -424,6 +424,194 @@ test("addMoney only accepts whole numbers above zero", function()
 	equal(state.data.money, Config.startingMoney + 10)
 end)
 
+test("advance applies every change, but sends only when told to", function()
+	local service, state = newService()
+	local function add(money: number, tell: boolean)
+		return service.advance("player", function(data)
+			data.money += money
+			return tell
+		end)
+	end
+	equal(add(3, false), true)
+	equal(state.data.money, Config.startingMoney + 3)
+	equal(#state.sent, 0)
+	equal(add(4, true), true)
+	equal(state.sent[1].money, Config.startingMoney + 7)
+	state.data = nil :: any
+	equal(add(1, true), false)
+end)
+
+-- EggLaying
+
+local EggLaying = load("src/server/EggLaying")
+
+local function newChicken(rarity: string, secondsUntilEgg: number)
+	return { breed = "KhoLon", rarity = rarity, secondsUntilEgg = secondsUntilEgg, uncollectedEggs = 0 }
+end
+
+test("in a minute online a Common chicken lays 4 eggs and an Uncommon one lays 6", function()
+	local common, uncommon = newChicken("Common", 15), newChicken("Uncommon", 10)
+	for _ = 1, 60 * 4 do
+		EggLaying.advance(common, 0.25)
+		EggLaying.advance(uncommon, 0.25)
+	end
+	equal(common.uncollectedEggs, 4)
+	equal(uncommon.uncollectedEggs, 6)
+end)
+
+test("laying carries on from the saved time, and keeps what is left over", function()
+	local chicken = newChicken("Common", 3)
+	equal(EggLaying.advance(chicken, 2), 0)
+	equal(chicken.secondsUntilEgg, 1)
+	equal(EggLaying.advance(chicken, 2), 1)
+	equal(chicken.secondsUntilEgg, 14)
+	equal(EggLaying.advance(chicken, 31), 2)
+	equal(chicken.uncollectedEggs, 3)
+	equal(chicken.secondsUntilEgg, 13)
+end)
+
+-- EggStock
+
+local EggStock = load("src/server/EggStock")
+
+local function newStock()
+	local data = Schema.template()
+	data.chickens["1"] = newChicken("Common", 15)
+	data.chickens["2"] = newChicken("Uncommon", 10)
+	data.chickens["2"].breed = "Mangosteen"
+	return data
+end
+
+test("collecting moves one egg from the chicken to the player, with its breed and rarity", function()
+	local data = newStock()
+	data.chickens["1"].uncollectedEggs = 2
+	data.chickens["2"].uncollectedEggs = 1
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "2"), true)
+	equal(data.chickens["1"].uncollectedEggs, 0)
+	equal(data.eggs.Farm.KhoLon.Common, 2)
+	equal(data.eggs.Farm.Mangosteen.Uncommon, 1)
+end)
+
+test("an egg that is not there cannot be collected", function()
+	local data = newStock()
+	equal(EggStock.collect(data, "1"), false)
+	equal(EggStock.collect(data, "99"), false)
+	equal(next(data.eggs.Farm), nil)
+end)
+
+test("selling pays 5 for each collected egg, and leaves bought eggs alone", function()
+	local data = newStock()
+	data.money = 10
+	data.eggs.Farm = { KhoLon = { Common = 2 }, Mangosteen = { Common = 1, Uncommon = 4 } }
+	data.eggs.Shop = { KhoLon = { Common = 3 } }
+	equal(EggStock.sellAll(data), 7)
+	equal(data.money, 45)
+	equal(data.eggs.Shop.KhoLon.Common, 3)
+	equal(EggStock.sellAll(data), 0)
+	equal(data.money, 45)
+end)
+
+-- Returns each number in turn, as Random:NextNumber() would.
+local function rolls(...: number): () -> number
+	local values, index = { ... }, 0
+	return function()
+		index += 1
+		return values[index]
+	end
+end
+
+test("a random egg costs 80 and is kept apart from farm eggs", function()
+	local data = newStock()
+	data.money = 100
+	equal(EggStock.buyRandom(data, rolls(0, 0)), true)
+	equal(data.money, 20)
+	local total = 0
+	for _, byRarity in data.eggs.Shop do
+		for _, count in byRarity do
+			total += count
+		end
+	end
+	equal(total, 1)
+	equal(next(data.eggs.Farm), nil)
+end)
+
+test("a random egg can be bought with exactly 80, but not with 79", function()
+	local data = newStock()
+	data.money = 79
+	equal(EggStock.buyRandom(data, rolls(0, 0)), false)
+	equal(data.money, 79)
+	equal(next(data.eggs.Shop), nil)
+	data.money = 80
+	equal(EggStock.buyRandom(data, rolls(0, 0)), true)
+	equal(data.money, 0)
+end)
+
+test("random eggs are 80% Common and 20% Uncommon, with each breed as likely", function()
+	local data = newStock()
+	data.money = 80 * 100 * 10
+	local bought: { [string]: number } = {}
+	for rarity = 0, 99 do
+		for breed = 0, 9 do
+			-- Into an empty bag each time, which could not hold them all.
+			data.eggs.Shop = {}
+			equal(EggStock.buyRandom(data, rolls((rarity + 0.5) / 100, (breed + 0.5) / 10)), true)
+			for gotBreed, byRarity in data.eggs.Shop do
+				for gotRarity, count in byRarity do
+					local key = `{gotBreed} {gotRarity}`
+					bought[key] = (bought[key] or 0) + count
+				end
+			end
+		end
+	end
+	equal(bought["KhoLon Common"], 400)
+	equal(bought["Mangosteen Common"], 400)
+	equal(bought["KhoLon Uncommon"], 100)
+	equal(bought["Mangosteen Uncommon"], 100)
+end)
+
+-- ChickenBehavior
+
+local ChickenBehavior = load("src/server/ChickenBehavior")
+local area = { minX = -10, maxX = 10, minZ = -5, maxZ = 5 }
+
+test("a chicken wanders without jumping or leaving its area, and does everything", function()
+	local seed = 7
+	local function random()
+		seed = (seed * 16807) % 2147483647
+		return seed / 2147483647
+	end
+	local step = ChickenBehavior.first(area, random, 0)
+	local seen = {}
+	for _ = 1, 500 do
+		seen[step.action] = true
+		assert(step.endsAt > step.startedAt, "every step takes time")
+		local x, z = ChickenBehavior.position(step, step.endsAt)
+		assert(math.abs(x) <= 10 and math.abs(z) <= 5, "left the area")
+		local following = ChickenBehavior.next(step, step.endsAt, area, random)
+		equal(following.fromX, x)
+		equal(following.fromZ, z)
+		step = following
+	end
+	equal(seen.Idle, true)
+	equal(seen.Eat, true)
+	equal(seen.Walk, true)
+	equal(seen.LayEgg, nil)
+end)
+
+test("a chicken stops where it is to lay", function()
+	local walk = { action = "Walk", fromX = 0, fromZ = 0, toX = 8, toZ = 4, startedAt = 10, endsAt = 14 }
+	local x, z = ChickenBehavior.position(walk, 11)
+	equal(x, 2)
+	equal(z, 1)
+	local lay = ChickenBehavior.layEgg(walk, 11)
+	equal(lay.action, "LayEgg")
+	equal(lay.toX, 2)
+	equal(lay.toZ, 1)
+	equal(lay.endsAt, 15)
+end)
+
 -- FarmService
 
 -- A farm in the map: a model with a SpawnLocation somewhere inside.
@@ -461,7 +649,7 @@ local function newFarmBuild()
 end
 
 -- Starts FarmService on a map with these farms; nil means no Farms folder.
-local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?)
+local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?, onBuilt: any?)
 	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
 	function Players.GetPlayers()
 		return playersAlreadyIn or {}
@@ -485,6 +673,9 @@ local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild
 		},
 	})("src/server/Services/FarmService")
 	service.init()
+	if onBuilt then
+		service.onBuilt(onBuilt)
+	end
 	service.start()
 	return service, Players
 end
@@ -545,6 +736,21 @@ test("a farm is built when a player gets it, and cleared when they leave", funct
 	Players.PlayerAdded:Fire({ Name = "newcomer" } :: any)
 	equal(#copies, 2)
 	equal(copies[2].destroyed, false)
+end)
+
+test("others hear about each farm that is built, with its owner", function()
+	local template, copies = newFarmBuild()
+	local early, late = { Name = "early" } :: any, { Name = "late" } :: any
+	local heard = {}
+	local _, Players = startFarms(sixFarms(), { early }, template, function(player, build)
+		table.insert(heard, { player = player, build = build })
+	end)
+	Players.PlayerAdded:Fire(late)
+	equal(#heard, 2)
+	equal(heard[1].player, early)
+	equal(heard[1].build, copies[1])
+	equal(heard[2].player, late)
+	equal(heard[2].build, copies[2])
 end)
 
 test("a player beyond the farms gets none", function()
@@ -687,6 +893,27 @@ test("bag slots count seeds, vegetables and eggs, with eggs stacked by rarity", 
 	}
 	equal(Bag.slotsUsed(data), 6)
 	equal(PlayerSnapshot.from(data).bagSlotsUsed, 6)
+end)
+
+test("a full bag refuses eggs, unless their stack has room", function()
+	local data = newStock()
+	local full = Config.itemsPerSlot * Config.bags[1].slots
+	data.money = 1000
+	data.chickens["1"].uncollectedEggs = 2
+	data.seeds = { Kale = full }
+	equal(EggStock.collect(data, "1"), false)
+	equal(data.chickens["1"].uncollectedEggs, 2)
+	refused("BagFull", EggStock.buyRandom(data, rolls(0, 0)))
+	equal(data.money, 1000)
+
+	-- One slot left, which holds 9 Common eggs.
+	data.seeds = { Kale = full - Config.itemsPerSlot }
+	data.eggs.Farm = { KhoLon = { Common = 9 } }
+	-- Common would fit but Uncommon would not, whatever the roll.
+	refused("BagFull", EggStock.buyRandom(data, rolls(0, 0)))
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "1"), false)
+	equal(data.eggs.Farm.KhoLon.Common, 10)
 end)
 
 test("the seed bar starts on the first seed, and never switches by itself", function()

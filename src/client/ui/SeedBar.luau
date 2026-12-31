@@ -8,15 +8,13 @@ local React = require(ReplicatedStorage.Packages.React)
 local Types = require(ReplicatedStorage.Shared.Types)
 local SeedSelection = require(script.Parent.Parent.SeedSelection)
 local cropNames = require(script.Parent.Parent.cropNames)
+local theme = require(script.Parent.theme)
 
 local e = React.createElement
 
-local BROWN = Color3.fromRGB(40, 30, 20)
-local GREEN = Color3.fromRGB(70, 140, 60)
-local WHITE = Color3.new(1, 1, 1)
-
 local function SeedBar(props: { data: Types.PlayerDataSnapshot })
 	local data = props.data
+	local slots = Config.bags[data.bag].slots
 	local selected, setSelected = React.useState(nil :: string?)
 	React.useEffect(function()
 		return SeedSelection.subscribe(setSelected)
@@ -36,9 +34,10 @@ local function SeedBar(props: { data: Types.PlayerDataSnapshot })
 			buttons[crop] = e("TextButton", {
 				LayoutOrder = index,
 				Size = UDim2.fromOffset(92, 56),
-				BackgroundColor3 = if selected == crop then GREEN else BROWN,
+				BackgroundColor3 = if selected == crop then theme.action else theme.panel,
 				BackgroundTransparency = 0.15,
-				TextColor3 = WHITE,
+				Font = theme.font,
+				TextColor3 = theme.white,
 				TextSize = 16,
 				Text = `{cropNames[crop]}\nx{count}`,
 				[React.Event.Activated] = function()
@@ -59,11 +58,12 @@ local function SeedBar(props: { data: Types.PlayerDataSnapshot })
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, 0),
 			Size = UDim2.fromOffset(170, 26),
-			BackgroundColor3 = BROWN,
-			BackgroundTransparency = 0.25,
-			TextColor3 = WHITE,
+			BackgroundColor3 = if data.bagSlotsUsed >= slots then theme.close else theme.panel,
+			BackgroundTransparency = 0.15,
+			Font = theme.font,
+			TextColor3 = theme.white,
 			TextSize = 16,
-			Text = `กระเป๋า {data.bagSlotsUsed}/{Config.bags[data.bag].slots} ช่อง`,
+			Text = `กระเป๋า {data.bagSlotsUsed}/{slots} ช่อง`,
 		}, { Corner = e("UICorner") }),
 		Seeds = e("ScrollingFrame", {
 			Position = UDim2.fromOffset(0, 32),

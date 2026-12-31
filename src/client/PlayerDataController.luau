@@ -36,4 +36,13 @@ function PlayerDataController.subscribe(listener: Listener): () -> ()
 	end
 end
 
+-- Eggs collected on the farm: the ones the shop buys.
+function PlayerDataController.countFarmEggs(data: Types.PlayerDataSnapshot): number
+	local total = 0
+	for _, count in data.eggs.Farm or {} do
+		total += count
+	end
+	return total
+end
+
 return PlayerDataController

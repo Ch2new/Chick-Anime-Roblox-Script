@@ -1,87 +1,80 @@
 --!strict
--- The buttons on the player's own shop counter and on the sign of their next field, and
--- whether the shop window is open.
+-- Opens the shop when the player uses the prompt at their own counter, and hides the
+-- prompt on other players' farms (D17).
 
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local Types = require(ReplicatedStorage.Shared.Types)
-local PlayerDataController = require(script.Parent.PlayerDataController)
-local request = require(script.Parent.request)
-local watchOwnParts = require(script.Parent.watchOwnParts)
+local ShopPrompt = require(ReplicatedStorage.Shared.ShopPrompt)
 
-type Listener = (open: boolean) -> ()
+local LEAVE_DISTANCE = 20 -- studs from the counter at which the shop closes
 
-local listeners: { [Listener]: true } = {}
-local open = false
-local fieldsUnlocked = 0
-local buttons: { [BasePart]: ProximityPrompt } = {}
+type Listener = (isOpen: boolean) -> ()
 
 local ShopController = {}
 
-function ShopController.setOpen(value: boolean)
-	open = value
+local listeners: { [Listener]: true } = {}
+local openAt: Attachment? = nil
+
+local function setOpenAt(attachment: Attachment?)
+	openAt = attachment
 	for listener in listeners do
-		task.spawn(listener, value)
+		task.spawn(listener, attachment ~= nil)
 	end
 end
 
+local function isNear(attachment: Attachment): boolean
+	local character = Players.LocalPlayer.Character
+	local body = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return body ~= nil
+		and attachment:IsDescendantOf(workspace)
+		and (body.Position - attachment.WorldPosition).Magnitude <= LEAVE_DISTANCE
+end
+
+-- Yields until the shop closes.
+local function open(attachment: Attachment)
+	if openAt then
+		return
+	end
+	setOpenAt(attachment)
+	while openAt == attachment do
+		task.wait(0.25)
+		if openAt == attachment and not isNear(attachment) then
+			setOpenAt(nil)
+		end
+	end
+end
+
+local function add(instance: Instance)
+	local prompt = instance :: ProximityPrompt
+	local isMine = prompt:GetAttribute(ShopPrompt.ownerAttribute) == Players.LocalPlayer.UserId
+	prompt.Enabled = isMine
+	if isMine then
+		prompt.Triggered:Connect(function()
+			open(prompt.Parent :: Attachment)
+		end)
+	end
+end
+
+-- Calls `listener` now, and when the shop opens or closes. Returns a function that unsubscribes.
 function ShopController.subscribe(listener: Listener): () -> ()
 	listeners[listener] = true
-	task.spawn(listener, open)
+	task.spawn(listener, openAt ~= nil)
 	return function()
 		listeners[listener] = nil
 	end
 end
 
-local function newButton(part: BasePart, action: string, object: string): ProximityPrompt
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = action
-	prompt.ObjectText = object
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = part
-	buttons[part] = prompt
-	return prompt
-end
-
-local function removeButton(part: BasePart)
-	local prompt = buttons[part]
-	if prompt then
-		buttons[part] = nil
-		prompt:Destroy()
-	end
-end
-
-local function isNext(sign: BasePart): boolean
-	return sign:GetAttribute("Field") == fieldsUnlocked + 1
+function ShopController.close()
+	setOpenAt(nil)
 end
 
 function ShopController.start()
-	watchOwnParts("ShopCounter", function(counter)
-		newButton(counter, "เปิดร้าน", "ร้านค้า").Triggered:Connect(function()
-			ShopController.setOpen(true)
-		end)
-	end, removeButton)
-
-	watchOwnParts("FieldSign", function(sign)
-		local field = sign:GetAttribute("Field") :: number
-		local prompt = newButton(sign, "ปลดล็อก", `แปลงที่ {field} ราคา {Config.fields[field].price}`)
-		prompt.HoldDuration = 0.5 -- it costs a lot, so not by accident
-		prompt.Enabled = isNext(sign)
-		prompt.Triggered:Connect(function()
-			request("BuyField", field)
-		end)
-	end, removeButton)
-
-	PlayerDataController.subscribe(function(data: Types.PlayerDataSnapshot)
-		fieldsUnlocked = data.fields
-		for part, prompt in buttons do
-			if part:GetAttribute("Field") then
-				prompt.Enabled = isNext(part)
-			end
-		end
-	end)
+	CollectionService:GetInstanceAddedSignal(ShopPrompt.tag):Connect(add)
+	for _, prompt in CollectionService:GetTagged(ShopPrompt.tag) do
+		add(prompt)
+	end
 end
 
 return ShopController

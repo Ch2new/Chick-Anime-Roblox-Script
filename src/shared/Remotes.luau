@@ -13,6 +13,8 @@ local FOLDER_NAME = "Remotes"
 
 export type RequestName =
 	"DebugAddMoney"
+	| "SellEggs"
+	| "BuyRandomEgg"
 	| "BuySeeds"
 	| "SellSeeds"
 	| "SellVegetables"
@@ -25,6 +27,8 @@ export type EventName = "PlayerData"
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
 local requests: { [RequestName]: { args: { string } } } = {
 	DebugAddMoney = { args = { "number" } }, -- works in Studio only
+	SellEggs = { args = {} }, -- all eggs collected on the farm
+	BuyRandomEgg = { args = {} },
 	BuySeeds = { args = { "string", "number" } }, -- (crop, amount)
 	SellSeeds = { args = { "string" } }, -- (crop): all of them
 	SellVegetables = { args = {} }, -- all of them

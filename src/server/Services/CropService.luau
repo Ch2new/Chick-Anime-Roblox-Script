@@ -7,7 +7,6 @@
 --   CropCell: Owner, Field, Cell; and while planted, Crop, Stage and RipeAt, which is in
 --     Workspace:GetServerTimeNow() time.
 --   FieldSign: Owner, Field. Only on the signs of locked fields.
---   ShopCounter: Owner.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -36,6 +35,7 @@ local CropService = {}
 
 local views: { [Player]: View } = {}
 local models: { [string]: BasePart } = {}
+local failed: { [Player]: true } = {} -- already warned about
 
 local function modelName(crop: string, stage: number): string
 	return `Veg_{crop}_S{stage}`
@@ -81,13 +81,6 @@ local function newView(player: Player, build: Model): View
 		end
 	end
 
-	local shop = build:FindFirstChild("Shop")
-	local counter = shop and shop:FindFirstChild("CounterTop", true)
-	if counter then
-		tag(player, counter, "ShopCounter")
-	else
-		warn("FarmBuild.Shop has no CounterTop")
-	end
 	return view
 end
 
@@ -166,6 +159,15 @@ local function show(player: Player)
 	end
 end
 
+local function tickPlayer(player: Player, seconds: number)
+	-- The client counts down by itself, so there is nothing to send.
+	PlayerDataService.advance(player, function(data)
+		Crops.grow(data, seconds)
+		return false
+	end)
+	show(player)
+end
+
 -- Handles a request with one of the changes in Crops.
 local function handle(name: any, change: (data: Types.PlayerData, ...any) -> (boolean, string?))
 	RequestService.handle(name, function(player: Player, ...: any): (boolean, string?)
@@ -209,6 +211,7 @@ end
 function CropService.start()
 	Players.PlayerRemoving:Connect(function(player)
 		views[player] = nil
+		failed[player] = nil
 	end)
 
 	task.spawn(function()
@@ -219,10 +222,12 @@ function CropService.start()
 			local elapsed = now - last
 			last = now
 			for _, player in Players:GetPlayers() do
-				PlayerDataService.advanceTimers(player, function(data)
-					Crops.grow(data, elapsed)
-				end)
-				show(player)
+				-- One player's broken data must not stop everyone's crops.
+				local ok, problem = pcall(tickPlayer, player, elapsed)
+				if not ok and not failed[player] then
+					failed[player] = true
+					warn(`Crops of {player.Name} failed: {problem}`)
+				end
 			end
 		end
 	end)

@@ -1,16 +1,9 @@
 --!strict
 -- Short messages to the player, such as why a request was refused.
 
-local SHOW_SECONDS = 2.5
+local problemText = require(script.Parent.problemText)
 
-local texts: { [string]: string } = {
-	BagFull = "กระเป๋าเต็มแล้ว",
-	NoSeeds = "ไม่มีเมล็ดแล้ว",
-	NotEnoughMoney = "เงินไม่พอ",
-	NotLoaded = "กำลังโหลดข้อมูล รอสักครู่นะ",
-	RateLimited = "กดเร็วไปนิด ลองใหม่อีกครั้งนะ",
-}
-local OTHER = "ทำไม่สำเร็จ ลองใหม่อีกครั้งนะ"
+local SHOW_SECONDS = 2.5
 
 type Listener = (text: string?) -> ()
 
@@ -29,7 +22,7 @@ end
 function Notices.showReason(reason: string?)
 	shown += 1
 	local this = shown
-	send(texts[reason or ""] or OTHER)
+	send(problemText(reason))
 	task.delay(SHOW_SECONDS, function()
 		if shown == this then
 			send(nil)

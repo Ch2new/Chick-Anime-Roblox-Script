@@ -1,6 +1,6 @@
 --!strict
 -- Loads, saves and hands out player data. Other services change it through
--- PlayerDataService.update, which also tells the client; ProfileStore saves it every 300 seconds, on leave and on shutdown.
+-- PlayerDataService (update, or advance for timers), which also tells the client; ProfileStore saves it every 300 seconds, on leave and on shutdown.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -122,7 +122,7 @@ function PlayerData.start()
 end
 
 -- Returns nil before the data has loaded and after the session ends. For reading:
--- change data with PlayerDataService.update. Call this again after any yield.
+-- change data through PlayerDataService. Call this again after any yield.
 function PlayerData.get(player: Player): Data?
 	local profile = profiles[player]
 	if profile and profile:IsActive() then
