@@ -19,6 +19,8 @@ export type CropName =
 	| "LongBean"
 	| "Pumpkin"
 
+export type Weather = "Sunny" | "Rain" | "Storm"
+
 export type Chicken = {
 	breed: Breed,
 	rarity: Rarity,

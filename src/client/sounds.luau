@@ -10,4 +10,6 @@ return table.freeze({
 	-- Made by Roblox
 	pop = "rbxassetid://15675055424",
 	coins = "rbxassetid://127645268874265",
+	rain = "rbxassetid://1516791621", -- loops
+	thunder = "rbxassetid://12222030",
 })

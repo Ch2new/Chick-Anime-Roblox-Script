@@ -55,6 +55,14 @@ Kho Lon is made in `art/kho-lon`. After changing `kho_lon.blend`, in that folder
    `src/client/ChickenController.luau`. If the mesh or colors changed, run `lune run pack_roblox.luau` and
    follow `import_roblox.luau` to upload the mesh and replace the models.
 
+## Day, night and weather
+
+The clock and the weather are shared by the whole server, and their numbers are in
+`src/shared/Config.luau`. The `Lighting` settings in the place file are how a sunny day looks;
+`src/client/SkyController.luau` changes them from there while the game runs, including
+`ClockTime`. To test, admins can use the console commands `skiptime` and
+`setweather Sunny`, `Rain` or `Storm`.
+
 ## Sounds and images
 
 `src/client/sounds.luau` lists every sound. They are public ones from the Creator Store. An

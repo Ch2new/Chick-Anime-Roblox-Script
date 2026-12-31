@@ -1,6 +1,6 @@
 --!strict
--- The whole UI: the player's money, eggs and next goal, their seeds and bag, and the shop while it
--- is open.
+-- The whole UI: the player's money, eggs and next goal, the time of day and weather, their seeds
+-- and bag, and the shop while it is open.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -14,6 +14,7 @@ local NoticeLabel = require(script.Parent.NoticeLabel)
 local RandomEggGoal = require(script.Parent.RandomEggGoal)
 local SeedBar = require(script.Parent.SeedBar)
 local ShopWindow = require(script.Parent.ShopWindow)
+local SkyCounter = require(script.Parent.SkyCounter)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
@@ -50,6 +51,7 @@ local function App()
 			text = `ไข่ {PlayerDataController.countFarmEggs(data)}`,
 			color = theme.egg,
 		}),
+		Sky = e(SkyCounter, { order = 3 }),
 	})
 	return e(React.Fragment, nil, {
 		Counters = counters,

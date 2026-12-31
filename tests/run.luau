@@ -1054,6 +1054,83 @@ test("an unlocked field can be planted", function()
 	equal(Crops.plant(data, 2, 1, "Lettuce"), true)
 end)
 
+-- Day and night
+
+test("a day is 8 minutes from 6:00 to 18:00, and a night is 3 minutes", function()
+	local DayCycle = load("src/shared/DayCycle")
+	for _, case in {
+		{ at = 0, isNight = false, clockTime = 6, left = 480 },
+		{ at = 240, isNight = false, clockTime = 12, left = 240 },
+		{ at = 480, isNight = true, clockTime = 18, left = 180 },
+		{ at = 570, isNight = true, clockTime = 0, left = 90 },
+		{ at = 660, isNight = false, clockTime = 6, left = 480 },
+		{ at = 6600 + 645, isNight = true, clockTime = 5, left = 15 },
+	} do
+		local now = DayCycle.at(case.at)
+		equal(now.isNight, case.isNight)
+		equal(now.clockTime, case.clockTime)
+		equal(now.secondsLeft, case.left)
+	end
+end)
+
+-- Weather
+
+-- Returns each weather in order, with how long it lasted to the second.
+local function watchWeather(roll: () -> number, changes: number): { { kind: string, seconds: number } }
+	local Weather = load("src/server/Weather")
+	local weather = Weather.new(roll)
+	local seen = {}
+	local kind, seconds = weather.kind, 0
+	while #seen < changes do
+		seconds += 1
+		if weather:advance(1) then
+			table.insert(seen, { kind = kind, seconds = seconds })
+			kind, seconds = weather.kind, 0
+		end
+	end
+	return seen
+end
+
+test("a server starts sunny, and it is always sunny between rains", function()
+	for index, weather in watchWeather(math.random, 200) do
+		equal(weather.kind == "Sunny", index % 2 == 1)
+	end
+end)
+
+test("the sun lasts 4 to 6 minutes, and rain 1.5 to 2.5", function()
+	local shortest = watchWeather(function()
+		return 0
+	end, 2)
+	equal(shortest[1].seconds, 240)
+	equal(shortest[2].seconds, 90)
+	for _, weather in watchWeather(math.random, 200) do
+		local min, max = 90, 150
+		if weather.kind == "Sunny" then
+			min, max = 240, 360
+		end
+		equal(weather.seconds >= min and weather.seconds <= max, true)
+	end
+end)
+
+test("one rain in four is a storm", function()
+	local storms = 0
+	for _, weather in watchWeather(math.random, 4000) do
+		storms += if weather.kind == "Storm" then 1 else 0
+	end
+	equal(storms > 400 and storms < 600, true)
+end)
+
+test("rain can be started by hand, and ends as usual", function()
+	local weather = load("src/server/Weather").new(function()
+		return 0
+	end)
+	weather:set("Storm")
+	equal(weather.kind, "Storm")
+	equal(weather:advance(89), false)
+	equal(weather:advance(1), true)
+	equal(weather.kind, "Sunny")
+end)
+
 if failures > 0 then
 	print(`{failures} failed`)
 	process.exit(1)

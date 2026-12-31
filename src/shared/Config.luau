@@ -54,12 +54,20 @@ local bags: { Bag } = {
 	{ slots = 16, price = 3000, productId = 0 },
 }
 
+-- How fast crops grow in each weather, and how long it lasts. Good weather comes between rains.
+export type Weather = { growthSpeed: number, minSeconds: number, maxSeconds: number }
+local weather: { [Types.Weather]: Weather } = {
+	Sunny = { growthSpeed = 1, minSeconds = 4 * 60, maxSeconds = 6 * 60 },
+	Rain = { growthSpeed = 1.5, minSeconds = 90, maxSeconds = 150 },
+	Storm = { growthSpeed = 2, minSeconds = 90, maxSeconds = 150 },
+}
+
 -- Freezing Config does not freeze the tables inside it.
 table.freeze(rarityOutputMultiplier)
 table.freeze(randomEggRarityChance)
 table.freeze(randomEggBreedChance)
 table.freeze(hatchSeconds)
-for _, list in { crops, cropOrder, fields, bags } :: { any } do
+for _, list in { crops, cropOrder, fields, bags, weather } :: { any } do
 	for _, item in list do
 		if type(item) == "table" then
 			table.freeze(item)
@@ -98,6 +106,12 @@ local Config = {
 	maxSeedsPerPurchase = 10,
 	cellsPerField = 9,
 	fields = fields,
+
+	-- Day and night (D13), and the weather. Everyone in a server shares them.
+	daySeconds = 8 * 60,
+	nightSeconds = 3 * 60,
+	weather = weather,
+	stormChance = 0.25, -- when it starts to rain
 
 	-- The bag holds seeds, vegetables and eggs. A slot holds one kind of item.
 	bags = bags,
