@@ -11,6 +11,8 @@ local services: { Service } = {
 	require(script.Services.PlayerDataService),
 	require(script.Services.FarmService),
 	require(script.Services.RequestService),
+	require(script.Services.CropService),
+	require(script.Services.PurchaseService),
 	require(script.Services.CmdrService),
 	require(script.Services.DebugService),
 }

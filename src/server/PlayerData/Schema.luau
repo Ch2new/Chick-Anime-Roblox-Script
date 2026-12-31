@@ -36,6 +36,13 @@ function Schema.template(): Data
 		chickens = {},
 		eggs = { Farm = {}, Shop = {} },
 		incubators = {},
+		starterSeedsGranted = false,
+		seeds = {},
+		vegetables = {},
+		fields = 1,
+		bag = 1,
+		crops = {},
+		purchaseIds = {},
 	}
 	Schema.addMissingIncubators(data)
 	return data
@@ -70,12 +77,17 @@ function Schema.addChicken(data: Data, breed: Types.Breed, rarity: Types.Rarity,
 end
 
 function Schema.grantStarter(data: Data)
-	if data.starterGranted then
-		return
+	if not data.starterGranted then
+		local starter = Config.startingChicken
+		Schema.addChicken(data, starter.breed, starter.rarity, Config.layEggSeconds)
+		data.starterGranted = true
 	end
-	local starter = Config.startingChicken
-	Schema.addChicken(data, starter.breed, starter.rarity, Config.layEggSeconds)
-	data.starterGranted = true
+	-- Separate, so that saves from before crops get them too.
+	if not data.starterSeedsGranted then
+		local starter = Config.starterSeeds
+		data.seeds[starter.crop] = (data.seeds[starter.crop] or 0) + starter.amount
+		data.starterSeedsGranted = true
+	end
 end
 
 return Schema

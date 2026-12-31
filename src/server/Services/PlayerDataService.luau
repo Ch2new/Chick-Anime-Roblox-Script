@@ -53,6 +53,15 @@ function PlayerDataService.update(player: Player, change: (data: Types.PlayerDat
 	return true
 end
 
+-- For timers that count down many times a minute: `advance` changes the saved data
+-- directly, and the client is not told. It must not yield or error halfway.
+function PlayerDataService.advanceTimers(player: Player, advance: (data: Types.PlayerData) -> ())
+	local data = PlayerData.get(player)
+	if data then
+		advance(data)
+	end
+end
+
 -- Only adds: returns false if the amount is not a whole number above zero, or the
 -- data is not loaded.
 function PlayerDataService.addMoney(player: Player, amount: number): boolean

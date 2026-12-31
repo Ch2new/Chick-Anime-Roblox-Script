@@ -11,12 +11,28 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local FOLDER_NAME = "Remotes"
 
-export type RequestName = "DebugAddMoney"
+export type RequestName =
+	"DebugAddMoney"
+	| "BuySeeds"
+	| "SellSeeds"
+	| "SellVegetables"
+	| "Plant"
+	| "Harvest"
+	| "BuyField"
+	| "BuyBag"
 export type EventName = "PlayerData"
 
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
 local requests: { [RequestName]: { args: { string } } } = {
 	DebugAddMoney = { args = { "number" } }, -- works in Studio only
+	BuySeeds = { args = { "string", "number" } }, -- (crop, amount)
+	SellSeeds = { args = { "string" } }, -- (crop): all of them
+	SellVegetables = { args = {} }, -- all of them
+	Plant = { args = { "number", "number", "string" } }, -- (field, cell, crop)
+	Harvest = { args = { "number", "number" } }, -- (field, cell)
+	-- The number is the upgrade the player saw, so a double tap can't buy two.
+	BuyField = { args = { "number" } },
+	BuyBag = { args = { "number" } },
 }
 
 local events: { [EventName]: true } = {

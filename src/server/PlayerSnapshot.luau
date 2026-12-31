@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
+local Bag = require(script.Parent.Bag)
 
 local PlayerSnapshot = {}
 
@@ -40,7 +41,17 @@ function PlayerSnapshot.from(data: Types.PlayerData): Types.PlayerDataSnapshot
 		}
 	end
 
-	return { money = data.money, chickens = chickens, eggs = eggs, incubators = incubators }
+	return {
+		money = data.money,
+		chickens = chickens,
+		eggs = eggs,
+		incubators = incubators,
+		seeds = table.clone(data.seeds),
+		vegetables = table.clone(data.vegetables),
+		fields = data.fields,
+		bag = data.bag,
+		bagSlotsUsed = Bag.slotsUsed(data),
+	}
 end
 
 return PlayerSnapshot

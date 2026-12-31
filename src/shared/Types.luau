@@ -7,6 +7,18 @@ export type Breed = "KhoLon" | "Mangosteen"
 export type Rarity = "Common" | "Uncommon"
 export type EggOrigin = "Farm" | "Shop"
 
+-- Matches the Crop attribute of the models in ReplicatedStorage.Vegetables.
+export type CropName =
+	"Lettuce"
+	| "Basil"
+	| "Kale"
+	| "Chilli"
+	| "Cabbage"
+	| "Tomato"
+	| "Cucumber"
+	| "LongBean"
+	| "Pumpkin"
+
 export type Chicken = {
 	breed: Breed,
 	rarity: Rarity,
@@ -26,6 +38,12 @@ export type Incubator = {
 	secondsRemaining: number,
 }
 
+export type PlantedCrop = {
+	crop: CropName,
+	-- Stays at 0 once the crop is ripe, until the player harvests it.
+	secondsRemaining: number,
+}
+
 -- Every timer is stored as online seconds remaining, never as a finish time,
 -- because nothing progresses while the player is offline (D05, D12).
 export type PlayerData = {
@@ -38,6 +56,16 @@ export type PlayerData = {
 	-- Egg counts, as eggs[origin][breed][rarity]. A missing entry means 0.
 	eggs: { [string]: { [string]: { [string]: number } } },
 	incubators: { Incubator },
+	starterSeedsGranted: boolean,
+	-- Counts by crop name. A missing entry means 0.
+	seeds: { [string]: number },
+	vegetables: { [string]: number },
+	fields: number, -- how many fields are unlocked, from the first
+	bag: number, -- the bag's index in Config.bags
+	-- Keyed by "<field>-<cell>". A missing entry is an empty cell.
+	crops: { [string]: PlantedCrop },
+	-- The latest Robux purchases given to the player, so that none is given twice.
+	purchaseIds: { string },
 }
 
 -- What the client gets: the breed of an unhatched egg stays on the server.
@@ -50,6 +78,11 @@ export type PlayerDataSnapshot = {
 	-- Egg counts, as eggs[origin][rarity]. A missing entry means 0.
 	eggs: { [string]: { [string]: number } },
 	incubators: { IncubatorSnapshot },
+	seeds: { [string]: number },
+	vegetables: { [string]: number },
+	fields: number,
+	bag: number,
+	bagSlotsUsed: number,
 }
 
 export type Reply = { ok: boolean, reason: string? }

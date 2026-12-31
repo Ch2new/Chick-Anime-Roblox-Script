@@ -5,10 +5,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local React = require(ReplicatedStorage.Packages.React)
 local ReactRoblox = require(ReplicatedStorage.Packages.ReactRoblox)
 
+local CropController = require(script.CropController)
 local PlayerDataController = require(script.PlayerDataController)
+local SeedSelection = require(script.SeedSelection)
+local ShopController = require(script.ShopController)
 local App = require(script.ui.App)
 
 PlayerDataController.start()
+SeedSelection.start()
+CropController.start()
+ShopController.start()
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
