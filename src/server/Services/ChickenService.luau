@@ -1,6 +1,6 @@
 --!strict
 -- Runs each player's chickens while they are online: they lay on time, and walk around
--- the yard of their farm. See Shared.Flocks for how clients get to see them.
+-- the yard of their farm. The player picks up their own eggs by walking up to them. See Shared.Flocks for how clients get to see them.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,6 +10,7 @@ local Flocks = require(ReplicatedStorage.Shared.Flocks)
 local Types = require(ReplicatedStorage.Shared.Types)
 local ChickenBehavior = require(script.Parent.Parent.ChickenBehavior)
 local EggLaying = require(script.Parent.Parent.EggLaying)
+local EggStock = require(script.Parent.Parent.EggStock)
 local PlayerData = require(script.Parent.Parent.PlayerData)
 local FarmService = require(script.Parent.FarmService)
 local PlayerDataService = require(script.Parent.PlayerDataService)
@@ -20,6 +21,7 @@ local MAX_SHOWN_EGGS = 10
 local YARD_NAME = "YardGround"
 -- The front of the yard, from its centre: the hatchery, trough and tub are at the back.
 local AREA: ChickenBehavior.Area = { minX = -26, maxX = 26, minZ = -11, maxZ = 32 }
+local COLLECT_DISTANCE = 5 -- studs; a running player covers 4 between ticks
 local EGG_DISTANCE = 1.7 -- studs behind the chicken, just clear of its tail
 
 type Bird = { marker: Configuration, step: ChickenBehavior.Step, facing: Vector3, eggs: { PVInstance } }
@@ -170,11 +172,37 @@ local function moveFlock(player: Player, data: Types.PlayerData, now: number)
 	end
 end
 
+-- Only looks at the player's own flock, so nobody can take someone else's eggs (D17).
+local function collectEggs(player: Player)
+	local flock = flocks[player]
+	local character = player.Character
+	local body = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not flock or not body then
+		return
+	end
+	for id, bird in flock.birds do
+		for index = #bird.eggs, 1, -1 do
+			local egg = bird.eggs[index]
+			if (egg:GetPivot().Position - body.Position).Magnitude > COLLECT_DISTANCE then
+				continue
+			end
+			local collected = PlayerDataService.update(player, function(data)
+				return EggStock.collect(data, id)
+			end)
+			if collected then
+				table.remove(bird.eggs, index)
+				egg:Destroy()
+			end
+		end
+	end
+end
+
 local function tickPlayer(player: Player, seconds: number, now: number)
 	layEggs(player, seconds)
 	local data = PlayerData.get(player)
 	if data then
 		moveFlock(player, data, now)
+		collectEggs(player)
 	end
 end
 

@@ -27,7 +27,8 @@ per farm.
 
 The chickens walk in the front part of the part named `YardGround` in `FarmBuild`. Keep that
 name, and keep the front of the yard clear. If its size changes, update `AREA` in
-`src/server/Services/ChickenService.luau`.
+`src/server/Services/ChickenService.luau`. Eggs are sold at the part named `CounterTrim` in
+`Shop`: keep that name too.
 
 ## The chickens
 

@@ -467,6 +467,49 @@ test("laying carries on from the saved time, and keeps what is left over", funct
 	equal(chicken.secondsUntilEgg, 13)
 end)
 
+-- EggStock
+
+local EggStock = load("src/server/EggStock")
+
+local function newStock()
+	local data = Schema.template()
+	data.chickens["1"] = newChicken("Common", 15)
+	data.chickens["2"] = newChicken("Uncommon", 10)
+	data.chickens["2"].breed = "Mangosteen"
+	return data
+end
+
+test("collecting moves one egg from the chicken to the player, with its breed and rarity", function()
+	local data = newStock()
+	data.chickens["1"].uncollectedEggs = 2
+	data.chickens["2"].uncollectedEggs = 1
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "2"), true)
+	equal(data.chickens["1"].uncollectedEggs, 0)
+	equal(data.eggs.Farm.KhoLon.Common, 2)
+	equal(data.eggs.Farm.Mangosteen.Uncommon, 1)
+end)
+
+test("an egg that is not there cannot be collected", function()
+	local data = newStock()
+	equal(EggStock.collect(data, "1"), false)
+	equal(EggStock.collect(data, "99"), false)
+	equal(next(data.eggs.Farm), nil)
+end)
+
+test("selling pays 5 for each collected egg, and leaves bought eggs alone", function()
+	local data = newStock()
+	data.money = 10
+	data.eggs.Farm = { KhoLon = { Common = 2 }, Mangosteen = { Common = 1, Uncommon = 4 } }
+	data.eggs.Shop = { KhoLon = { Common = 3 } }
+	equal(EggStock.sellAll(data), 7)
+	equal(data.money, 45)
+	equal(data.eggs.Shop.KhoLon.Common, 3)
+	equal(EggStock.sellAll(data), 0)
+	equal(data.money, 45)
+end)
+
 -- ChickenBehavior
 
 local ChickenBehavior = load("src/server/ChickenBehavior")
@@ -545,7 +588,7 @@ local function newFarmBuild()
 end
 
 -- Starts FarmService on a map with these farms; nil means no Farms folder.
-local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?)
+local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild: any?, onBuilt: any?)
 	local Players = { PlayerAdded = newSignal(), PlayerRemoving = newSignal() }
 	function Players.GetPlayers()
 		return playersAlreadyIn or {}
@@ -569,6 +612,9 @@ local function startFarms(farms: { any }?, playersAlreadyIn: { any }?, farmBuild
 		},
 	})("src/server/Services/FarmService")
 	service.init()
+	if onBuilt then
+		service.onBuilt(onBuilt)
+	end
 	service.start()
 	return service, Players
 end
@@ -629,6 +675,21 @@ test("a farm is built when a player gets it, and cleared when they leave", funct
 	Players.PlayerAdded:Fire({ Name = "newcomer" } :: any)
 	equal(#copies, 2)
 	equal(copies[2].destroyed, false)
+end)
+
+test("others hear about each farm that is built, with its owner", function()
+	local template, copies = newFarmBuild()
+	local early, late = { Name = "early" } :: any, { Name = "late" } :: any
+	local heard = {}
+	local _, Players = startFarms(sixFarms(), { early }, template, function(player, build)
+		table.insert(heard, { player = player, build = build })
+	end)
+	Players.PlayerAdded:Fire(late)
+	equal(#heard, 2)
+	equal(heard[1].player, early)
+	equal(heard[1].build, copies[1])
+	equal(heard[2].player, late)
+	equal(heard[2].build, copies[2])
 end)
 
 test("a player beyond the farms gets none", function()

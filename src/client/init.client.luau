@@ -7,10 +7,12 @@ local ReactRoblox = require(ReplicatedStorage.Packages.ReactRoblox)
 
 local PlayerDataController = require(script.PlayerDataController)
 local ChickenController = require(script.ChickenController)
+local ShopController = require(script.ShopController)
 local App = require(script.ui.App)
 
 PlayerDataController.start()
 ChickenController.start()
+ShopController.start()
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
