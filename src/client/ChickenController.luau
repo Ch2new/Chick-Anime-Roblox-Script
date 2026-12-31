@@ -1,0 +1,137 @@
+--!strict
+-- Draws every player's chickens from what the server says they do (see Shared.Flocks).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Flocks = require(ReplicatedStorage.Shared.Flocks)
+local ChickenAnimations = require(script.Parent.ChickenAnimations)
+
+local BREED_NAMES: { [string]: string } = { KhoLon = "ไก่คอล่อน", Mangosteen = "ไก่มังคุด" }
+
+local LABEL_DISTANCE = 25 -- studs
+local ANIMATE_DISTANCE = 150 -- studs; chickens further away hold still
+local STRIDE_SPEED = 1 -- studs per second the Walk clip covers at rate 1
+local TURN_RATE = 8 -- higher turns faster
+
+type Chicken = {
+	marker: Instance,
+	model: PVInstance,
+	animator: ChickenAnimations.Animator,
+	playing: number?, -- StartedAt of the step whose clip is playing
+	facing: Vector3,
+}
+
+local ChickenController = {}
+
+local chickens: { [Instance]: Chicken } = {}
+
+local function addLabel(marker: Instance, model: Instance)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "Label"
+	gui.Size = UDim2.fromOffset(200, 50)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, 2.6, 0)
+	gui.MaxDistance = LABEL_DISTANCE
+
+	local text = Instance.new("TextLabel")
+	text.Size = UDim2.fromScale(1, 1)
+	text.BackgroundTransparency = 1
+	text.Font = Enum.Font.BuilderSansBold
+	text.TextSize = 22
+	text.TextColor3 = Color3.new(1, 1, 1)
+	text.TextStrokeTransparency = 0.3
+	local breed = marker:GetAttribute("Breed") :: string
+	text.Text = `{BREED_NAMES[breed] or breed}\n{marker:GetAttribute("Rarity")}`
+	text.Parent = gui
+	gui.Parent = model
+end
+
+local function add(marker: Instance)
+	if not marker:IsA("Configuration") or chickens[marker] then
+		return
+	end
+	local models = ReplicatedStorage:WaitForChild(Flocks.modelFolderName)
+	local breed = marker:GetAttribute("Breed") :: string
+	local template = models:WaitForChild(breed, 10)
+	if not template then
+		warn(`ReplicatedStorage.{Flocks.modelFolderName}.{breed} is missing: the chicken will not show`)
+		return
+	end
+	-- It may have left during the waits.
+	if not marker:IsDescendantOf(Workspace) then
+		return
+	end
+
+	local model = template:Clone() :: PVInstance
+	addLabel(marker, model)
+	local facing = marker:GetAttribute("Facing") :: Vector3
+	model:PivotTo(CFrame.lookAlong(marker:GetAttribute("From") :: Vector3, facing))
+	model.Parent = Workspace
+	chickens[marker] = {
+		marker = marker,
+		model = model,
+		animator = ChickenAnimations.new(model),
+		playing = nil,
+		facing = facing,
+	}
+end
+
+local function remove(marker: Instance)
+	local chicken = chickens[marker]
+	if chicken then
+		chickens[marker] = nil
+		chicken.model:Destroy()
+	end
+end
+
+local function draw(chicken: Chicken, now: number, seconds: number, camera: Vector3)
+	local marker = chicken.marker
+	local from = marker:GetAttribute("From") :: Vector3
+	local to = marker:GetAttribute("To") :: Vector3
+	local startedAt = marker:GetAttribute("StartedAt") :: number
+	local duration = (marker:GetAttribute("EndsAt") :: number) - startedAt
+
+	local position = from:Lerp(to, math.clamp((now - startedAt) / duration, 0, 1))
+	local turn = 1 - math.exp(-TURN_RATE * seconds)
+	local target = marker:GetAttribute("Facing") :: Vector3
+	local facing = chicken.facing:Lerp(target, turn)
+	-- Halfway through turning right around, there is no direction left to look in.
+	chicken.facing = if facing.Magnitude > 0.05 then facing.Unit else Vector3.new(-target.Z, 0, target.X)
+	chicken.model:PivotTo(CFrame.lookAlong(position, chicken.facing))
+
+	if (camera - position).Magnitude > ANIMATE_DISTANCE then
+		return
+	end
+	if chicken.playing ~= startedAt then
+		chicken.playing = startedAt
+		local action = marker:GetAttribute("Action") :: ChickenAnimations.ClipName
+		local rate = if action == "Walk" then (to - from).Magnitude / duration / STRIDE_SPEED else 1
+		chicken.animator:play(action, rate, math.max(0, now - startedAt))
+	end
+	chicken.animator:step(seconds)
+end
+
+function ChickenController.start()
+	task.spawn(function()
+		local root = Workspace:WaitForChild(Flocks.folderName)
+		root.DescendantAdded:Connect(add)
+		root.DescendantRemoving:Connect(remove)
+		for _, marker in root:GetDescendants() do
+			task.spawn(add, marker)
+		end
+	end)
+
+	RunService.PreSimulation:Connect(function(seconds)
+		local camera = Workspace.CurrentCamera
+		if not camera then
+			return
+		end
+		local now = Workspace:GetServerTimeNow()
+		for _, chicken in chickens do
+			draw(chicken, now, seconds, camera.CFrame.Position)
+		end
+	end)
+end
+
+return ChickenController

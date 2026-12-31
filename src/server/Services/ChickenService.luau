@@ -1,0 +1,209 @@
+--!strict
+-- Runs each player's chickens while they are online: they lay on time, and walk around
+-- the yard of their farm. See Shared.Flocks for how clients get to see them.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Flocks = require(ReplicatedStorage.Shared.Flocks)
+local Types = require(ReplicatedStorage.Shared.Types)
+local ChickenBehavior = require(script.Parent.Parent.ChickenBehavior)
+local EggLaying = require(script.Parent.Parent.EggLaying)
+local PlayerData = require(script.Parent.Parent.PlayerData)
+local FarmService = require(script.Parent.FarmService)
+local PlayerDataService = require(script.Parent.PlayerDataService)
+
+local TICK_SECONDS = 0.25
+-- Only this many eggs per chicken are shown, to spare phones. All of them count.
+local MAX_SHOWN_EGGS = 10
+local YARD_NAME = "YardGround"
+-- The front of the yard, from its centre: the hatchery, trough and tub are at the back.
+local AREA: ChickenBehavior.Area = { minX = -26, maxX = 26, minZ = -11, maxZ = 32 }
+local EGG_DISTANCE = 1.7 -- studs behind the chicken, just clear of its tail
+
+type Bird = { marker: Configuration, step: ChickenBehavior.Step, facing: Vector3, eggs: { PVInstance } }
+type Flock = { yard: BasePart, folder: Folder, chickens: Folder, eggs: Folder, birds: { [string]: Bird } }
+
+local ChickenService = {}
+
+local root: Folder
+local eggModel: PVInstance? = nil
+local flocks: { [Player]: Flock } = {}
+local random = Random.new()
+
+local function nextRandom(): number
+	return random:NextNumber()
+end
+
+local function newFolder(name: string, parent: Instance): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	folder.Parent = parent
+	return folder
+end
+
+-- Nil until the player has a farm with a yard.
+local function getFlock(player: Player): Flock?
+	if flocks[player] then
+		return flocks[player]
+	end
+	local farm = FarmService.get(player)
+	local yard = farm and farm:FindFirstChild(YARD_NAME, true) :: BasePart?
+	if not yard then
+		return nil
+	end
+	local folder = newFolder(tostring(player.UserId), root)
+	local flock: Flock = {
+		yard = yard,
+		folder = folder,
+		chickens = newFolder("Chickens", folder),
+		eggs = newFolder("Eggs", folder),
+		birds = {},
+	}
+	flocks[player] = flock
+	return flock
+end
+
+local function onGround(flock: Flock, x: number, z: number): Vector3
+	return flock.yard.CFrame * Vector3.new(x, flock.yard.Size.Y / 2, z)
+end
+
+local function setStep(flock: Flock, bird: Bird, step: ChickenBehavior.Step)
+	bird.step = step
+	local from, to = onGround(flock, step.fromX, step.fromZ), onGround(flock, step.toX, step.toZ)
+	if step.action == "Walk" then
+		bird.facing = (to - from).Unit
+	end
+	local marker = bird.marker
+	marker:SetAttribute("Action", step.action)
+	marker:SetAttribute("From", from)
+	marker:SetAttribute("To", to)
+	marker:SetAttribute("Facing", bird.facing)
+	marker:SetAttribute("StartedAt", step.startedAt)
+	marker:SetAttribute("EndsAt", step.endsAt)
+end
+
+local function addBird(flock: Flock, id: string, chicken: Types.Chicken, now: number): Bird
+	local marker = Instance.new("Configuration")
+	marker.Name = id
+	marker:SetAttribute("Breed", chicken.breed)
+	marker:SetAttribute("Rarity", chicken.rarity)
+	local angle = nextRandom() * 2 * math.pi
+	local bird: Bird = {
+		marker = marker,
+		step = ChickenBehavior.first(AREA, nextRandom, now),
+		facing = Vector3.new(math.cos(angle), 0, math.sin(angle)),
+		eggs = {},
+	}
+	setStep(flock, bird, bird.step)
+	marker.Parent = flock.chickens
+	flock.birds[id] = bird
+	return bird
+end
+
+local function showEgg(flock: Flock, id: string, bird: Bird, position: Vector3)
+	if not eggModel then
+		return
+	end
+	local egg = eggModel:Clone()
+	egg:SetAttribute("ChickenId", id)
+	egg:PivotTo(CFrame.new(position) * CFrame.Angles(0, nextRandom() * 2 * math.pi, 0))
+	egg.Parent = flock.eggs
+	table.insert(bird.eggs, egg)
+end
+
+-- Shows as many eggs as the chicken has uncollected. The save has no positions, so eggs
+-- from before the player joined are scattered around the yard.
+local function matchEggs(flock: Flock, id: string, bird: Bird, chicken: Types.Chicken, now: number)
+	local wanted = math.min(chicken.uncollectedEggs, MAX_SHOWN_EGGS)
+	while #bird.eggs > wanted do
+		(table.remove(bird.eggs) :: PVInstance):Destroy()
+	end
+	while eggModel and #bird.eggs < wanted do
+		if bird.step.action == "LayEgg" then
+			local x, z = ChickenBehavior.position(bird.step, now)
+			showEgg(flock, id, bird, onGround(flock, x, z) - bird.facing * EGG_DISTANCE)
+		else
+			local place = ChickenBehavior.first(AREA, nextRandom, now)
+			showEgg(flock, id, bird, onGround(flock, place.fromX, place.fromZ))
+		end
+	end
+end
+
+local function removeBird(flock: Flock, id: string)
+	local bird = flock.birds[id]
+	flock.birds[id] = nil
+	bird.marker:Destroy()
+	for _, egg in bird.eggs do
+		egg:Destroy()
+	end
+end
+
+local function layEggs(player: Player, seconds: number)
+	PlayerDataService.advance(player, function(data)
+		local laid = 0
+		for _, chicken in data.chickens do
+			laid += EggLaying.advance(chicken, seconds)
+		end
+		return laid > 0
+	end)
+end
+
+local function moveFlock(player: Player, data: Types.PlayerData, now: number)
+	local flock = getFlock(player)
+	if not flock then
+		return
+	end
+	for id in flock.birds do
+		if not data.chickens[id] then
+			removeBird(flock, id)
+		end
+	end
+	for id, chicken in data.chickens do
+		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
+		matchEggs(flock, id, bird, chicken, now)
+		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= ChickenBehavior.secondsBeforeEgg then
+			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
+		elseif now >= bird.step.endsAt then
+			setStep(flock, bird, ChickenBehavior.next(bird.step, now, AREA, nextRandom))
+		end
+	end
+end
+
+local function tick(seconds: number)
+	local now = Workspace:GetServerTimeNow()
+	for _, player in Players:GetPlayers() do
+		layEggs(player, seconds)
+		local data = PlayerData.get(player)
+		if data then
+			moveFlock(player, data, now)
+		end
+	end
+end
+
+function ChickenService.init()
+	root = newFolder(Flocks.folderName, Workspace)
+	local models = ReplicatedStorage:FindFirstChild(Flocks.modelFolderName)
+	eggModel = models and models:FindFirstChild(Flocks.eggModelName) :: PVInstance?
+	if not eggModel then
+		warn("ReplicatedStorage.Chickens.Egg is missing: laid eggs will not show")
+	end
+end
+
+function ChickenService.start()
+	Players.PlayerRemoving:Connect(function(player)
+		local flock = flocks[player]
+		if flock then
+			flocks[player] = nil
+			flock.folder:Destroy()
+		end
+	end)
+	task.spawn(function()
+		while true do
+			tick(task.wait(TICK_SECONDS))
+		end
+	end)
+end
+
+return ChickenService

@@ -25,6 +25,22 @@ The server gives each player a farm from this layout:
 Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
 per farm.
 
+The chickens walk in the front part of the part named `YardGround` in `FarmBuild`. Keep that
+name, and keep the front of the yard clear.
+
+## The chickens
+
+`ReplicatedStorage.Chickens` holds the models, also only in the place file: a skinned MeshPart
+per breed, named as in `Types.Breed`, and `Egg`. `Mangosteen` is a purple Kho Lon until it has
+its own model.
+
+Kho Lon is made in `art/kho-lon`. After changing `kho_lon.blend`, in that folder:
+
+1. `blender -b kho_lon.blend --factory-startup --python-exit-code 1 -P export_roblox.py`
+   writes the mesh and `src/client/ChickenAnimations/KhoLonClips.luau`.
+2. If only the animations changed, that is all. Otherwise run `lune run pack_roblox.luau` and
+   follow `import_roblox.luau` to upload the mesh and replace the models.
+
 ## Building
 
 To build a code-only place from scratch, use:

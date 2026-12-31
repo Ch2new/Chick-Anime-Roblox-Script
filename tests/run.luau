@@ -421,6 +421,93 @@ test("addMoney only accepts whole numbers above zero", function()
 	equal(state.data.money, Config.startingMoney + 10)
 end)
 
+test("advance applies every change, but sends only when told to", function()
+	local service, state = newService()
+	local function add(money: number, tell: boolean)
+		return service.advance("player", function(data)
+			data.money += money
+			return tell
+		end)
+	end
+	equal(add(3, false), true)
+	equal(state.data.money, Config.startingMoney + 3)
+	equal(#state.sent, 0)
+	equal(add(4, true), true)
+	equal(state.sent[1].money, Config.startingMoney + 7)
+	state.data = nil :: any
+	equal(add(1, true), false)
+end)
+
+-- EggLaying
+
+local EggLaying = load("src/server/EggLaying")
+
+local function newChicken(rarity: string, secondsUntilEgg: number)
+	return { breed = "KhoLon", rarity = rarity, secondsUntilEgg = secondsUntilEgg, uncollectedEggs = 0 }
+end
+
+test("in a minute online a Common chicken lays 4 eggs and an Uncommon one lays 6", function()
+	local common, uncommon = newChicken("Common", 15), newChicken("Uncommon", 10)
+	for _ = 1, 60 * 4 do
+		EggLaying.advance(common, 0.25)
+		EggLaying.advance(uncommon, 0.25)
+	end
+	equal(common.uncollectedEggs, 4)
+	equal(uncommon.uncollectedEggs, 6)
+end)
+
+test("laying carries on from the saved time, and keeps what is left over", function()
+	local chicken = newChicken("Common", 3)
+	equal(EggLaying.advance(chicken, 2), 0)
+	equal(chicken.secondsUntilEgg, 1)
+	equal(EggLaying.advance(chicken, 2), 1)
+	equal(chicken.secondsUntilEgg, 14)
+	equal(EggLaying.advance(chicken, 31), 2)
+	equal(chicken.uncollectedEggs, 3)
+	equal(chicken.secondsUntilEgg, 13)
+end)
+
+-- ChickenBehavior
+
+local ChickenBehavior = load("src/server/ChickenBehavior")
+local area = { minX = -10, maxX = 10, minZ = -5, maxZ = 5 }
+
+test("a chicken wanders without jumping or leaving its area, and does everything", function()
+	local seed = 7
+	local function random()
+		seed = (seed * 16807) % 2147483647
+		return seed / 2147483647
+	end
+	local step = ChickenBehavior.first(area, random, 0)
+	local seen = {}
+	for _ = 1, 500 do
+		seen[step.action] = true
+		assert(step.endsAt > step.startedAt, "every step takes time")
+		local x, z = ChickenBehavior.position(step, step.endsAt)
+		assert(math.abs(x) <= 10 and math.abs(z) <= 5, "left the area")
+		local following = ChickenBehavior.next(step, step.endsAt, area, random)
+		equal(following.fromX, x)
+		equal(following.fromZ, z)
+		step = following
+	end
+	equal(seen.Idle, true)
+	equal(seen.Eat, true)
+	equal(seen.Walk, true)
+	equal(seen.LayEgg, nil)
+end)
+
+test("a chicken stops where it is to lay", function()
+	local walk = { action = "Walk", fromX = 0, fromZ = 0, toX = 8, toZ = 4, startedAt = 10, endsAt = 14 }
+	local x, z = ChickenBehavior.position(walk, 11)
+	equal(x, 2)
+	equal(z, 1)
+	local lay = ChickenBehavior.layEgg(walk, 11)
+	equal(lay.action, "LayEgg")
+	equal(lay.toX, 2)
+	equal(lay.toZ, 1)
+	equal(lay.endsAt, 15)
+end)
+
 -- FarmService
 
 -- A farm in the map: a model with a SpawnLocation somewhere inside.
