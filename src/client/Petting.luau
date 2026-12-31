@@ -21,9 +21,9 @@ function Petting.addPrompt(marker: Instance, body: Instance, name: string)
 	prompt.RequiresLineOfSight = false
 
 	local function refresh()
-		prompt.Enabled = not marker:GetAttribute("Petted") and marker:GetAttribute("Action") ~= "LayEgg"
+		prompt.Enabled = marker:GetAttribute("CanPet") == true
 	end
-	local changed = marker.AttributeChanged:Connect(refresh)
+	local changed = marker:GetAttributeChangedSignal("CanPet"):Connect(refresh)
 	prompt.Destroying:Once(function()
 		changed:Disconnect()
 	end)

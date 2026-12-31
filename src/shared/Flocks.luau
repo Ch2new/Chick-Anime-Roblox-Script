@@ -7,7 +7,7 @@
 --   From, To          Vector3 on the ground; the same place unless it walks
 --   Facing            Vector3, the way it looks
 --   StartedAt, EndsAt in Workspace:GetServerTimeNow() time
---   Petted            whether it was petted since its last egg
+--   CanPet            whether its owner can pet it now
 
 return table.freeze({
 	folderName = "Flocks",
@@ -16,4 +16,5 @@ return table.freeze({
 	eggModelName = "Egg",
 	-- How far into the LayEgg clip the egg comes out.
 	secondsBeforeEgg = 2.2,
+	happySeconds = 2.4, -- the whole Happy clip
 })

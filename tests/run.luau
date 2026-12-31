@@ -496,12 +496,13 @@ test("a chicken can be petted once per egg", function()
 	equal(chicken.secondsUntilEgg, 12)
 end)
 
-test("petting never makes the egg come before the chicken has sat down to lay it", function()
-	local soon, laying = newChicken("Common", 4), newChicken("Common", 2)
+test("petting leaves time to be happy (2.4 s) and then sit down to lay (2.2 s)", function()
+	local soon, tooLate = newChicken("Common", 6), newChicken("Common", 4.5)
 	equal(EggLaying.pet(soon), true)
-	equal(soon.secondsUntilEgg, 2.2)
-	equal(EggLaying.pet(laying), false)
-	equal(laying.secondsUntilEgg, 2)
+	assert(math.abs(soon.secondsUntilEgg - 4.6) < 1e-6, "the egg waits for both")
+	equal(EggLaying.canPet(tooLate), false)
+	equal(EggLaying.pet(tooLate), false)
+	equal(tooLate.secondsUntilEgg, 4.5)
 end)
 
 -- EggStock

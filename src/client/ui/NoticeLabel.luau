@@ -14,7 +14,7 @@ local function NoticeLabel()
 		Visible = text ~= nil,
 		ZIndex = 10, -- over the shop
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0.12, 42), -- below the goal, also on a phone,
+		Position = UDim2.new(0.5, 0, 0.12, 42), -- below the goal, also on a phone
 		Size = UDim2.fromOffset(320, 44),
 		BackgroundColor3 = Color3.fromRGB(150, 50, 40),
 		BackgroundTransparency = 0.1,

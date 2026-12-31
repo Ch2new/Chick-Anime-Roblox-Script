@@ -185,8 +185,8 @@ local function moveFlock(player: Player, data: Types.PlayerData, laid: { [string
 	for id, chicken in data.chickens do
 		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
 		matchEggs(flock, bird, chicken, laid[id] == true, now)
-		bird.marker:SetAttribute("Petted", chicken.petted == true)
-		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= ChickenBehavior.secondsBeforeEgg then
+		bird.marker:SetAttribute("CanPet", EggLaying.canPet(chicken))
+		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= Flocks.secondsBeforeEgg then
 			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
 		elseif now >= bird.step.endsAt then
 			setStep(flock, bird, ChickenBehavior.next(bird.step, now, AREA, nextRandom))
@@ -257,18 +257,14 @@ local function petChicken(player: Player, id: string): (boolean, string?)
 	if (place - body.Position).Magnitude > PET_DISTANCE then
 		return false, "TooFar"
 	end
-	-- Laying includes a moment after the egg is out.
-	if bird.step.action == "LayEgg" then
-		return false, "Laying"
-	end
 	local petted = PlayerDataService.update(player, function(data)
 		local chicken = data.chickens[id]
 		return chicken ~= nil and EggLaying.pet(chicken)
 	end)
 	if not petted then
-		return false, "AlreadyPetted"
+		return false, "CannotPet"
 	end
-	bird.marker:SetAttribute("Petted", true)
+	bird.marker:SetAttribute("CanPet", false)
 	setStep(flock, bird, ChickenBehavior.happy(bird.step, now))
 	return true, nil
 end

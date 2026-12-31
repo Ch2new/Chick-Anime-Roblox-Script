@@ -23,11 +23,8 @@ local WALK_SPEED = 2 -- studs per second
 local MIN_WALK = 3 -- studs; a shorter walk looks like a twitch
 local EAT_SECONDS = 3.2 -- one round of the Eat clip
 local LAY_SECONDS = 4 -- the whole LayEgg clip
-local HAPPY_SECONDS = 2.4 -- the whole Happy clip
 
 local ChickenBehavior = {}
-
-ChickenBehavior.secondsBeforeEgg = Flocks.secondsBeforeEgg
 
 local function stay(action: Action, x: number, z: number, now: number, seconds: number): Step
 	return { action = action, fromX = x, fromZ = z, toX = x, toZ = z, startedAt = now, endsAt = now + seconds }
@@ -84,7 +81,7 @@ end
 
 function ChickenBehavior.happy(step: Step, now: number): Step
 	local x, z = ChickenBehavior.position(step, now)
-	return stay("Happy", x, z, now, HAPPY_SECONDS)
+	return stay("Happy", x, z, now, Flocks.happySeconds)
 end
 
 return ChickenBehavior

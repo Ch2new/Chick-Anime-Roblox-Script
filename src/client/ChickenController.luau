@@ -17,6 +17,8 @@ local BREED_NAMES: { [string]: string } = { KhoLon = "ไก่คอล่อ�
 local LABEL_DISTANCE = 25 -- studs
 local ANIMATE_DISTANCE = 150 -- studs; chickens further away hold still
 local STRIDE_SPEED = 1 -- studs per second the Walk clip covers at rate 1
+-- An older step was not just started: the player joined or came near during it.
+local FRESH_SECONDS = 0.5
 local TURN_RATE = 8 -- higher turns faster
 local CATCH_UP_RATE = 6 -- higher corrects the position faster
 
@@ -147,9 +149,11 @@ local function draw(chicken: Chicken, now: number, seconds: number, camera: Vect
 		local rate = if action == "Walk" then (to - from).Magnitude / duration / STRIDE_SPEED else 1
 		local elapsed = math.max(0, now - startedAt)
 		chicken.animator:play(action, rate, elapsed)
-		chicken.voice:startStep(action, elapsed)
-		if action == "Happy" then
-			Petting.showHearts(chicken.hearts)
+		if elapsed <= FRESH_SECONDS then
+			chicken.voice:startStep(action, elapsed)
+			if action == "Happy" then
+				Petting.showHearts(chicken.hearts)
+			end
 		end
 	end
 	chicken.animator:step(seconds)

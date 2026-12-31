@@ -29,15 +29,21 @@ function EggLaying.advance(chicken: Types.Chicken, seconds: number): number
 	return laid
 end
 
--- Brings the next egg closer. False, changing nothing, if the chicken was already petted
--- for this egg or is about to lay it.
+-- Time for the chicken to be happy and then sit down to lay.
+local SECONDS_AFTER_PETTING = Flocks.happySeconds + Flocks.secondsBeforeEgg
+
+-- False if it was already petted for its next egg, or is about to lay it.
+function EggLaying.canPet(chicken: Types.Chicken): boolean
+	return not chicken.petted and chicken.secondsUntilEgg > SECONDS_AFTER_PETTING
+end
+
+-- Brings the next egg closer. False, changing nothing, if the chicken can't be petted.
 function EggLaying.pet(chicken: Types.Chicken): boolean
-	if chicken.petted or chicken.secondsUntilEgg <= Flocks.secondsBeforeEgg then
+	if not EggLaying.canPet(chicken) then
 		return false
 	end
 	local skipped = EggLaying.secondsPerEgg(chicken.rarity) * Config.petTimeSkipped
-	-- Leaves time for the LayEgg clip.
-	chicken.secondsUntilEgg = math.max(Flocks.secondsBeforeEgg, chicken.secondsUntilEgg - skipped)
+	chicken.secondsUntilEgg = math.max(SECONDS_AFTER_PETTING, chicken.secondsUntilEgg - skipped)
 	chicken.petted = true
 	return true
 end
