@@ -1,6 +1,6 @@
 --!strict
 -- How services read and change player data. PlayerData owns loading and saving; this
--- adds all-or-nothing changes and keeps the client up to date.
+-- adds all-or-nothing changes and tells the client about them.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

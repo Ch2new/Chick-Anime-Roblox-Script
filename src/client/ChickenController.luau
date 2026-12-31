@@ -14,6 +14,7 @@ local LABEL_DISTANCE = 25 -- studs
 local ANIMATE_DISTANCE = 150 -- studs; chickens further away hold still
 local STRIDE_SPEED = 1 -- studs per second the Walk clip covers at rate 1
 local TURN_RATE = 8 -- higher turns faster
+local CATCH_UP_RATE = 6 -- higher corrects the position faster
 
 type Chicken = {
 	marker: Instance,
@@ -21,6 +22,9 @@ type Chicken = {
 	animator: ChickenAnimations.Animator,
 	playing: number?, -- StartedAt of the step whose clip is playing
 	facing: Vector3,
+	step: number?, -- StartedAt of the step being drawn
+	position: Vector3, -- where it was last drawn
+	offset: Vector3, -- how far that is from where the server has it; shrinks to zero
 }
 
 local ChickenController = {}
@@ -74,6 +78,9 @@ local function add(marker: Instance)
 		animator = ChickenAnimations.new(model),
 		playing = nil,
 		facing = facing,
+		step = nil,
+		position = marker:GetAttribute("From") :: Vector3,
+		offset = Vector3.zero,
 	}
 end
 
@@ -92,7 +99,17 @@ local function draw(chicken: Chicken, now: number, seconds: number, camera: Vect
 	local startedAt = marker:GetAttribute("StartedAt") :: number
 	local duration = (marker:GetAttribute("EndsAt") :: number) - startedAt
 
+	-- News of a step arrives a moment after it began, so the chicken is drawn slightly off
+	-- from where it should be: glide there instead of jumping.
 	local position = from:Lerp(to, math.clamp((now - startedAt) / duration, 0, 1))
+	if chicken.step ~= startedAt then
+		chicken.offset = if chicken.step then chicken.position - position else Vector3.zero
+		chicken.step = startedAt
+	end
+	chicken.offset *= math.exp(-CATCH_UP_RATE * seconds)
+	position += chicken.offset
+	chicken.position = position
+
 	local turn = 1 - math.exp(-TURN_RATE * seconds)
 	local target = marker:GetAttribute("Facing") :: Vector3
 	local facing = chicken.facing:Lerp(target, turn)

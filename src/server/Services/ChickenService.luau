@@ -30,6 +30,7 @@ local ChickenService = {}
 local root: Folder
 local eggModel: PVInstance? = nil
 local flocks: { [Player]: Flock } = {}
+local failed: { [Player]: true } = {} -- already warned about
 local random = Random.new()
 
 local function nextRandom(): number
@@ -102,12 +103,11 @@ local function addBird(flock: Flock, id: string, chicken: Types.Chicken, now: nu
 	return bird
 end
 
-local function showEgg(flock: Flock, id: string, bird: Bird, position: Vector3)
+local function showEgg(flock: Flock, bird: Bird, position: Vector3)
 	if not eggModel then
 		return
 	end
 	local egg = eggModel:Clone()
-	egg:SetAttribute("ChickenId", id)
 	egg:PivotTo(CFrame.new(position) * CFrame.Angles(0, nextRandom() * 2 * math.pi, 0))
 	egg.Parent = flock.eggs
 	table.insert(bird.eggs, egg)
@@ -115,7 +115,7 @@ end
 
 -- Shows as many eggs as the chicken has uncollected. The save has no positions, so eggs
 -- from before the player joined are scattered around the yard.
-local function matchEggs(flock: Flock, id: string, bird: Bird, chicken: Types.Chicken, now: number)
+local function matchEggs(flock: Flock, bird: Bird, chicken: Types.Chicken, now: number)
 	local wanted = math.min(chicken.uncollectedEggs, MAX_SHOWN_EGGS)
 	while #bird.eggs > wanted do
 		(table.remove(bird.eggs) :: PVInstance):Destroy()
@@ -123,10 +123,9 @@ local function matchEggs(flock: Flock, id: string, bird: Bird, chicken: Types.Ch
 	while eggModel and #bird.eggs < wanted do
 		if bird.step.action == "LayEgg" then
 			local x, z = ChickenBehavior.position(bird.step, now)
-			showEgg(flock, id, bird, onGround(flock, x, z) - bird.facing * EGG_DISTANCE)
+			showEgg(flock, bird, onGround(flock, x, z) - bird.facing * EGG_DISTANCE)
 		else
-			local place = ChickenBehavior.first(AREA, nextRandom, now)
-			showEgg(flock, id, bird, onGround(flock, place.fromX, place.fromZ))
+			showEgg(flock, bird, onGround(flock, ChickenBehavior.randomPlace(AREA, nextRandom)))
 		end
 	end
 end
@@ -162,7 +161,7 @@ local function moveFlock(player: Player, data: Types.PlayerData, now: number)
 	end
 	for id, chicken in data.chickens do
 		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
-		matchEggs(flock, id, bird, chicken, now)
+		matchEggs(flock, bird, chicken, now)
 		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= ChickenBehavior.secondsBeforeEgg then
 			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
 		elseif now >= bird.step.endsAt then
@@ -171,13 +170,22 @@ local function moveFlock(player: Player, data: Types.PlayerData, now: number)
 	end
 end
 
+local function tickPlayer(player: Player, seconds: number, now: number)
+	layEggs(player, seconds)
+	local data = PlayerData.get(player)
+	if data then
+		moveFlock(player, data, now)
+	end
+end
+
 local function tick(seconds: number)
 	local now = Workspace:GetServerTimeNow()
 	for _, player in Players:GetPlayers() do
-		layEggs(player, seconds)
-		local data = PlayerData.get(player)
-		if data then
-			moveFlock(player, data, now)
+		-- One player's broken data must not stop everyone's chickens.
+		local ok, problem = pcall(tickPlayer, player, seconds, now)
+		if not ok and not failed[player] then
+			failed[player] = true
+			warn(`Chickens of {player.Name} failed: {problem}`)
 		end
 	end
 end
@@ -193,6 +201,7 @@ end
 
 function ChickenService.start()
 	Players.PlayerRemoving:Connect(function(player)
+		failed[player] = nil
 		local flock = flocks[player]
 		if flock then
 			flocks[player] = nil

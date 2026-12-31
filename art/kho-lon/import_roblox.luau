@@ -121,33 +121,38 @@ local meshId, chicken = uploadMesh("KhoLon")
 local imageId = uploadImage("KhoLon", 1024)
 local eggId, egg = uploadMesh("Egg")
 
-local folder = Instance.new("Folder")
+local folder = ReplicatedStorage:FindFirstChild("Chickens") or Instance.new("Folder")
 folder.Name = "Chickens"
+
+local function replace(model)
+	local old = folder:FindFirstChild(model.Name)
+	if old then
+		old:Destroy()
+	end
+	model.Parent = folder
+end
 
 local khoLon = part("KhoLon", meshId)
 khoLon.TextureID = imageId
 pivotAtOrigin(khoLon, chicken.vertices)
 addBones(khoLon, chicken.bones)
-khoLon.Parent = folder
+replace(khoLon)
 
--- Until ไก่มังคุด has its own model. That one needs the same bones to use the same clips.
+-- Remove this once ไก่มังคุด has its own model. That one needs the same bones to use the
+-- same clips.
 local mangosteen = khoLon:Clone()
 mangosteen.Name = "Mangosteen"
 local tint = Instance.new("SurfaceAppearance")
 tint.ColorMap = imageId
 tint.Color = Color3.fromRGB(150, 95, 255)
 tint.Parent = mangosteen
-mangosteen.Parent = folder
+replace(mangosteen)
 
 local eggPart = part("Egg", eggId)
 eggPart.Color = Color3.fromRGB(255, 217, 166)
 eggPart.PivotOffset = CFrame.new(0, -eggPart.Size.Y / 2, 0)
-eggPart.Parent = folder
+replace(eggPart)
 
-local old = ReplicatedStorage:FindFirstChild("Chickens")
-if old then
-	old:Destroy()
-end
 folder.Parent = ReplicatedStorage
 packed:Destroy()
 return { mesh = meshId, image = imageId, egg = eggId, size = tostring(khoLon.Size), eggSize = tostring(eggPart.Size) }

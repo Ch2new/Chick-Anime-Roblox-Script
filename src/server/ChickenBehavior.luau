@@ -29,7 +29,8 @@ local function stay(action: Action, x: number, z: number, now: number, seconds: 
 	return { action = action, fromX = x, fromZ = z, toX = x, toZ = z, startedAt = now, endsAt = now + seconds }
 end
 
-local function randomPlace(area: Area, random: () -> number): (number, number)
+-- `random` returns a number from 0 to 1, here and below.
+function ChickenBehavior.randomPlace(area: Area, random: () -> number): (number, number)
 	return area.minX + random() * (area.maxX - area.minX), area.minZ + random() * (area.maxZ - area.minZ)
 end
 
@@ -45,9 +46,8 @@ function ChickenBehavior.position(step: Step, now: number): (number, number)
 	return step.fromX + (step.toX - step.fromX) * alpha, step.fromZ + (step.toZ - step.fromZ) * alpha
 end
 
--- `random` returns a number from 0 to 1.
 function ChickenBehavior.first(area: Area, random: () -> number, now: number): Step
-	local x, z = randomPlace(area, random)
+	local x, z = ChickenBehavior.randomPlace(area, random)
 	return rest(x, z, now, random)
 end
 
@@ -57,7 +57,7 @@ function ChickenBehavior.next(step: Step, now: number, area: Area, random: () ->
 		return rest(x, z, now, random)
 	end
 
-	local toX, toZ = randomPlace(area, random)
+	local toX, toZ = ChickenBehavior.randomPlace(area, random)
 	local distance = math.sqrt((toX - x) ^ 2 + (toZ - z) ^ 2)
 	if distance < MIN_WALK then
 		return rest(x, z, now, random)
