@@ -17,7 +17,7 @@ local ShopController = {}
 local listeners: { [Listener]: true } = {}
 local openAt: Attachment? = nil
 
-local function set(attachment: Attachment?)
+local function setOpenAt(attachment: Attachment?)
 	openAt = attachment
 	for listener in listeners do
 		task.spawn(listener, attachment ~= nil)
@@ -32,15 +32,16 @@ local function isNear(attachment: Attachment): boolean
 		and (body.Position - attachment.WorldPosition).Magnitude <= LEAVE_DISTANCE
 end
 
+-- Yields until the shop closes.
 local function open(attachment: Attachment)
 	if openAt then
 		return
 	end
-	set(attachment)
+	setOpenAt(attachment)
 	while openAt == attachment do
 		task.wait(0.25)
 		if openAt == attachment and not isNear(attachment) then
-			set(nil)
+			setOpenAt(nil)
 		end
 	end
 end
@@ -56,16 +57,17 @@ local function add(instance: Instance)
 	end
 end
 
--- Calls `listener` when the shop opens or closes. Returns a function that unsubscribes.
+-- Calls `listener` now, and when the shop opens or closes. Returns a function that unsubscribes.
 function ShopController.subscribe(listener: Listener): () -> ()
 	listeners[listener] = true
+	task.spawn(listener, openAt ~= nil)
 	return function()
 		listeners[listener] = nil
 	end
 end
 
 function ShopController.close()
-	set(nil)
+	setOpenAt(nil)
 end
 
 function ShopController.start()

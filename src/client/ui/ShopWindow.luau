@@ -16,11 +16,22 @@ local e = React.createElement
 
 type TabProps = {
 	data: Types.PlayerDataSnapshot,
-	-- Sends a request, and says `done` or why it failed. Ignored while another is running.
-	request: (name: Remotes.RequestName, done: string) -> (),
+	-- Sends a request, and says why if it failed. Ignored right after another one.
+	request: (name: Remotes.RequestName, onDone: (() -> ())?) -> (),
+	say: (message: string) -> (),
 }
 
-local RARITIES: { Types.Rarity } = { "Common", "Uncommon" }
+-- After a purchase, so that a double tap does not buy twice.
+local COOLDOWN_SECONDS = 0.6
+
+-- The most likely first.
+local rarities: { Types.Rarity } = {}
+for rarity in Config.randomEggRarityChance do
+	table.insert(rarities, rarity)
+end
+table.sort(rarities, function(a: Types.Rarity, b: Types.Rarity)
+	return Config.randomEggRarityChance[a] > Config.randomEggRarityChance[b]
+end)
 
 local PROBLEMS: { [string]: string } = {
 	NotEnoughMoney = "เงินไม่พอ",
@@ -45,13 +56,24 @@ local function RandomEggTab(props: TabProps)
 	local owned = props.data.eggs.Shop or {}
 	local missing = Config.randomEggPrice - props.data.money
 
+	-- The new egg shows up in the data, which is how the player learns its rarity.
+	local before = React.useRef(owned)
+	React.useEffect(function()
+		for _, rarity in rarities do
+			if (owned[rarity] or 0) > (before.current[rarity] or 0) then
+				props.say(`ได้ไข่ {rarity} 1 ฟอง!`)
+			end
+		end
+		before.current = owned
+	end, { owned })
+
 	local chances = {}
-	for order, rarity in RARITIES do
+	for order, rarity in rarities do
 		chances[rarity] = e("TextLabel", {
 			BackgroundColor3 = theme.card,
 			Font = theme.font,
 			LayoutOrder = order,
-			Size = UDim2.new(1 / #RARITIES, -5, 1, 0),
+			Size = UDim2.new(1 / #rarities, -5, 1, 0),
 			Text = `{rarity} {math.round(Config.randomEggRarityChance[rarity] * 100)}%\nมีอยู่ {owned[rarity] or 0} ฟอง`,
 			TextColor3 = theme.ink,
 			TextSize = 20,
@@ -77,7 +99,7 @@ local function RandomEggTab(props: TabProps)
 				then `ราคา {Config.randomEggPrice} เหรียญ ขาดอีก {missing}`
 				else `ซื้อ 1 ฟอง {Config.randomEggPrice} เหรียญ`,
 			onPress = function()
-				props.request("BuyRandomEgg", "ได้ไข่สุ่มแล้ว 1 ฟอง!")
+				props.request("BuyRandomEgg")
 			end,
 		}),
 	})
@@ -94,7 +116,9 @@ local function SellTab(props: TabProps)
 			disabled = eggs == 0,
 			text = if eggs == 0 then "ไปเก็บไข่มาก่อนนะ" else `ขายทั้งหมด ได้ {total} เหรียญ`,
 			onPress = function()
-				props.request("SellEggs", "ขายไข่แล้ว!")
+				props.request("SellEggs", function()
+					props.say(`ขายไข่แล้ว ได้ {total} เหรียญ!`)
+				end)
 			end,
 		}),
 	})
@@ -108,31 +132,54 @@ local tabs = {
 local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 	-- Opens on selling when there is something to sell.
 	local selected, setSelected = React.useState(
-		if PlayerDataController.countFarmEggs(props.data) > 0 then 1 else 2
+		if PlayerDataController.countFarmEggs(props.data) > 0 then "ขายไข่" else "ไข่สุ่ม"
 	)
 	local message, setMessage = React.useState("")
 	local waiting = React.useRef(false)
 
-	local function request(name: Remotes.RequestName, done: string)
+	-- The open tab, or nil once the window closes: a reply that comes later is not shown.
+	local shown = React.useRef(selected :: string?)
+	React.useEffect(function()
+		shown.current = selected
+		return function()
+			shown.current = nil
+		end
+	end, { selected })
+
+	local function request(name: Remotes.RequestName, onDone: (() -> ())?)
 		if waiting.current then
 			return
 		end
 		waiting.current = true
+		task.delay(COOLDOWN_SECONDS, function()
+			waiting.current = false
+		end)
 		local reply = Remotes.invoke(name)
-		waiting.current = false
-		setMessage(if reply.ok then done else PROBLEMS[reply.reason or ""] or "ไม่สำเร็จ ลองใหม่อีกครั้งนะ")
+		if shown.current ~= selected then
+			return
+		end
+		if not reply.ok then
+			setMessage(PROBLEMS[reply.reason or ""] or "ไม่สำเร็จ ลองใหม่อีกครั้งนะ")
+		elseif onDone then
+			onDone()
+		end
 	end
 
 	local tabButtons = {}
+	local content
 	for index, tab in tabs do
+		local isSelected = tab.name == selected
+		if isSelected then
+			content = e(tab.component, { data = props.data, request = request, say = setMessage })
+		end
 		tabButtons[tab.name] = e(Button, {
 			order = index,
 			text = tab.name,
-			color = if index == selected then theme.paper else theme.panel,
-			textColor = if index == selected then theme.ink else theme.white,
+			color = if isSelected then theme.paper else theme.panel,
+			textColor = if isSelected then theme.ink else theme.white,
 			size = UDim2.fromOffset(110, theme.tapSize),
 			onPress = function()
-				setSelected(index)
+				setSelected(tab.name)
 				setMessage("")
 			end,
 		})
@@ -181,7 +228,7 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 				PaddingTop = UDim.new(0, 6),
 			}),
 			Layout = e("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
-			Tab = e(tabs[selected].component, { data = props.data, request = request }),
+			Tab = content,
 			Message = e(Text, { order = 10, text = message, height = 20 }),
 		}),
 	})
