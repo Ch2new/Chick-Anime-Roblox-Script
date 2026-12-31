@@ -1526,17 +1526,17 @@ end)
 
 local deepCopy = load("src/server/deepCopy")
 
--- Config as it will be once the Developer Products exist, with made-up IDs.
-local function withProducts()
+-- Config with made-up product IDs, or with none yet if `noProducts`.
+local function withProducts(noProducts: boolean?)
 	local config = table.clone(Config) :: any
 	config.fields, config.bags = {}, {}
 	for index, field in Config.fields do
 		config.fields[index] = table.clone(field) :: any
-		config.fields[index].productId = if index == 1 then 0 else 100 + index
+		config.fields[index].productId = if noProducts or index == 1 then 0 else 100 + index
 	end
 	for index, bag in Config.bags do
 		config.bags[index] = table.clone(bag) :: any
-		config.bags[index].productId = if index == 1 then 0 else 200 + index
+		config.bags[index].productId = if noProducts or index == 1 then 0 else 200 + index
 	end
 	return config
 end
@@ -1759,6 +1759,19 @@ test("an unknown product is not granted", function()
 	equal(server.data().bag, 1)
 end)
 
+test("every upgrade after the first has its own Developer Product", function()
+	local seen = {}
+	for _, steps in { Config.fields, Config.bags } :: { any } do
+		for index, step in steps do
+			equal(step.productId ~= 0, index > 1)
+			if index > 1 then
+				equal(seen[step.productId], nil)
+				seen[step.productId] = true
+			end
+		end
+	end
+end)
+
 -- robuxUpgrade (client)
 
 local function newRobuxUpgrade(config: any)
@@ -1793,7 +1806,7 @@ end)
 test("the Robux window never opens without a product or a next step", function()
 	local maxed = { fields = #Config.fields, bag = #Config.bags }
 	for _, case in {
-		{ config = Config, data = { fields = 1, bag = 1 } }, -- every productId is 0
+		{ config = withProducts(true), data = { fields = 1, bag = 1 } },
 		{ config = withProducts(), data = maxed },
 	} :: { any } do
 		local helper, state = newRobuxUpgrade(case.config)
