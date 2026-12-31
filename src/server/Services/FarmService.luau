@@ -19,6 +19,7 @@ local farmOf: { [Player]: Instance } = {}
 local taken: { [Instance]: boolean } = {}
 local buildOf: { [Player]: Model } = {}
 local farmBuild: Model? = nil
+local builtListeners: { (player: Player, build: Model) -> () } = {}
 
 -- Puts a copy of FarmBuild on the farm, matching the two models' pivots.
 local function build(player: Player, farm: Instance)
@@ -29,6 +30,15 @@ local function build(player: Player, farm: Instance)
 	copy:PivotTo((farm :: Model):GetPivot())
 	copy.Parent = farm
 	buildOf[player] = copy
+	for _, listener in builtListeners do
+		listener(player, copy)
+	end
+end
+
+-- Calls `listener` with each player's own copy of FarmBuild once it is on their farm.
+-- Connect in init(): farms built before that are not replayed.
+function FarmService.onBuilt(listener: (player: Player, build: Model) -> ())
+	table.insert(builtListeners, listener)
 end
 
 -- Nil if the player has no farm.

@@ -11,12 +11,14 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local FOLDER_NAME = "Remotes"
 
-export type RequestName = "DebugAddMoney"
+export type RequestName = "DebugAddMoney" | "SellEggs" | "BuyRandomEgg"
 export type EventName = "PlayerData"
 
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
 local requests: { [RequestName]: { args: { string } } } = {
 	DebugAddMoney = { args = { "number" } }, -- works in Studio only
+	SellEggs = { args = {} }, -- all eggs collected on the farm
+	BuyRandomEgg = { args = {} },
 }
 
 local events: { [EventName]: true } = {

@@ -6,9 +6,13 @@ local React = require(ReplicatedStorage.Packages.React)
 local ReactRoblox = require(ReplicatedStorage.Packages.ReactRoblox)
 
 local PlayerDataController = require(script.PlayerDataController)
+local ChickenController = require(script.ChickenController)
+local ShopController = require(script.ShopController)
 local App = require(script.ui.App)
 
 PlayerDataController.start()
+ChickenController.start()
+ShopController.start()
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
@@ -17,7 +21,10 @@ local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local root = ReactRoblox.createRoot(Instance.new("Folder"))
 
 root:render(ReactRoblox.createPortal(
-	React.createElement("ScreenGui", { ResetOnSpawn = false }, {
+	React.createElement("ScreenGui", {
+		ResetOnSpawn = false,
+		DisplayOrder = 10, -- above the touch controls, which would take taps on the left side
+	}, {
 		App = React.createElement(App),
 	}),
 	playerGui
