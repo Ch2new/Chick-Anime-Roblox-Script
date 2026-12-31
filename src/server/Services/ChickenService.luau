@@ -1,6 +1,7 @@
 --!strict
 -- Runs each player's chickens while they are online: they lay on time, and walk around
--- the yard of their farm. The player picks up their own eggs by walking up to them. See Shared.Flocks for how clients get to see them.
+-- the yard of their farm. The player picks up their own eggs by walking up to them.
+-- See Shared.Flocks for how clients get to see the chickens.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -115,15 +116,17 @@ local function showEgg(flock: Flock, bird: Bird, position: Vector3)
 	table.insert(bird.eggs, egg)
 end
 
--- Shows as many eggs as the chicken has uncollected. The save has no positions, so eggs
--- from before the player joined are scattered around the yard.
-local function matchEggs(flock: Flock, bird: Bird, chicken: Types.Chicken, now: number)
+-- Shows as many eggs as the chicken has uncollected. Only one `justLaid` has a place: the
+-- save has none, so eggs from before the player joined, and those over the limit, are
+-- scattered around the yard.
+local function matchEggs(flock: Flock, bird: Bird, chicken: Types.Chicken, justLaid: boolean, now: number)
 	local wanted = math.min(chicken.uncollectedEggs, MAX_SHOWN_EGGS)
 	while #bird.eggs > wanted do
 		(table.remove(bird.eggs) :: PVInstance):Destroy()
 	end
 	while eggModel and #bird.eggs < wanted do
-		if bird.step.action == "LayEgg" then
+		if justLaid then
+			justLaid = false
 			local x, z = ChickenBehavior.position(bird.step, now)
 			showEgg(flock, bird, onGround(flock, x, z) - bird.facing * EGG_DISTANCE)
 		else
@@ -141,17 +144,21 @@ local function removeBird(flock: Flock, id: string)
 	end
 end
 
-local function layEggs(player: Player, seconds: number)
+-- Returns the IDs of the chickens that laid.
+local function layEggs(player: Player, seconds: number): { [string]: true }
+	local laid: { [string]: true } = {}
 	PlayerDataService.advance(player, function(data)
-		local laid = 0
-		for _, chicken in data.chickens do
-			laid += EggLaying.advance(chicken, seconds)
+		for id, chicken in data.chickens do
+			if EggLaying.advance(chicken, seconds) > 0 then
+				laid[id] = true
+			end
 		end
-		return laid > 0
+		return next(laid) ~= nil
 	end)
+	return laid
 end
 
-local function moveFlock(player: Player, data: Types.PlayerData, now: number)
+local function moveFlock(player: Player, data: Types.PlayerData, laid: { [string]: true }, now: number)
 	local flock = getFlock(player)
 	if not flock then
 		return
@@ -163,7 +170,7 @@ local function moveFlock(player: Player, data: Types.PlayerData, now: number)
 	end
 	for id, chicken in data.chickens do
 		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
-		matchEggs(flock, bird, chicken, now)
+		matchEggs(flock, bird, chicken, laid[id] == true, now)
 		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= ChickenBehavior.secondsBeforeEgg then
 			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
 		elseif now >= bird.step.endsAt then
@@ -180,28 +187,40 @@ local function collectEggs(player: Player)
 	if not flock or not body then
 		return
 	end
+
+	local near: { { id: string, bird: Bird, egg: PVInstance } } = {}
 	for id, bird in flock.birds do
-		for index = #bird.eggs, 1, -1 do
-			local egg = bird.eggs[index]
-			if (egg:GetPivot().Position - body.Position).Magnitude > COLLECT_DISTANCE then
-				continue
+		for _, egg in bird.eggs do
+			if (egg:GetPivot().Position - body.Position).Magnitude <= COLLECT_DISTANCE then
+				table.insert(near, { id = id, bird = bird, egg = egg })
 			end
-			local collected = PlayerDataService.update(player, function(data)
-				return EggStock.collect(data, id)
-			end)
-			if collected then
-				table.remove(bird.eggs, index)
-				egg:Destroy()
+		end
+	end
+	if #near == 0 then
+		return
+	end
+
+	local collected = PlayerDataService.update(player, function(data)
+		for _, found in near do
+			if not EggStock.collect(data, found.id) then
+				return false
 			end
+		end
+		return true
+	end)
+	if collected then
+		for _, found in near do
+			table.remove(found.bird.eggs, table.find(found.bird.eggs, found.egg))
+			found.egg:Destroy()
 		end
 	end
 end
 
 local function tickPlayer(player: Player, seconds: number, now: number)
-	layEggs(player, seconds)
+	local laid = layEggs(player, seconds)
 	local data = PlayerData.get(player)
 	if data then
-		moveFlock(player, data, now)
+		moveFlock(player, data, laid, now)
 		collectEggs(player)
 	end
 end

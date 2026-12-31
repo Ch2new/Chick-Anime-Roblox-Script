@@ -1,5 +1,6 @@
 --!strict
 -- The one door for client requests: every handler goes through RequestGate.
+-- The exception is a ProximityPrompt, which has no remote: its handler checks who triggered it.
 -- Game rules (enough money, ownership) belong to the service that handles it.
 
 local Players = game:GetService("Players")

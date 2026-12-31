@@ -9,15 +9,6 @@ local PlayerDataController = require(script.Parent.Parent.PlayerDataController)
 
 local e = React.createElement
 
--- Only eggs from the farm: those are the ones the shop buys.
-local function countFarmEggs(data: Types.PlayerDataSnapshot): number
-	local total = 0
-	for _, count in data.eggs.Farm or {} do
-		total += count
-	end
-	return total
-end
-
 local function Counter(props: { order: number, label: string, value: number, color: Color3 })
 	return e("TextLabel", {
 		LayoutOrder = props.order,
@@ -66,7 +57,7 @@ local function App()
 		Eggs = e(Counter, {
 			order = 2,
 			label = "ไข่",
-			value = countFarmEggs(data),
+			value = PlayerDataController.countFarmEggs(data),
 			color = Color3.fromRGB(255, 240, 214),
 		}),
 	})

@@ -5,7 +5,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
-local EggShop = require(ReplicatedStorage.Shared.EggShop)
+local SellPrompt = require(ReplicatedStorage.Shared.SellPrompt)
 local EggStock = require(script.Parent.Parent.EggStock)
 local FarmService = require(script.Parent.FarmService)
 local PlayerDataService = require(script.Parent.PlayerDataService)
@@ -28,8 +28,8 @@ local function addPrompt(owner: Player, build: Model)
 	prompt.ObjectText = `ฟองละ {Config.eggSellPrice} เหรียญ`
 	prompt.MaxActivationDistance = PROMPT_DISTANCE
 	prompt.RequiresLineOfSight = false
-	prompt:SetAttribute(EggShop.ownerAttribute, owner.UserId)
-	CollectionService:AddTag(prompt, EggShop.promptTag)
+	prompt:SetAttribute(SellPrompt.ownerAttribute, owner.UserId)
+	CollectionService:AddTag(prompt, SellPrompt.tag)
 	prompt.Triggered:Connect(function(player: Player)
 		-- Visitors may not touch anything (D17). Their client hides the prompt, but could lie.
 		if player ~= owner then
