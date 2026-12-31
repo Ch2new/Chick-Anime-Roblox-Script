@@ -1,5 +1,5 @@
 --!strict
--- What happens to an egg (ไข่) after it is laid. These change player data: call them inside
+-- The eggs (ไข่) a player has: collected on the farm to sell, or bought to hatch. These change player data: call them inside
 -- PlayerDataService.update.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +9,25 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local EggStock = {}
 
+local function add(byBreed: { [string]: { [string]: number } }, breed: Types.Breed, rarity: Types.Rarity)
+	local byRarity = byBreed[breed] or {}
+	byBreed[breed] = byRarity
+	byRarity[rarity] = (byRarity[rarity] or 0) + 1
+end
+
+-- Picks a key of `chances`, whose values add up to 1. `roll` is from 0 to 1.
+local function pick<K>(chances: { [K]: number }, roll: number): K
+	local last: K
+	for key, chance in chances do
+		last = key :: any
+		roll -= chance
+		if roll < 0 then
+			break
+		end
+	end
+	return last -- also when rounding leaves a little of `roll`
+end
+
 -- Moves one egg from under a chicken to the player. False if there is none.
 function EggStock.collect(data: Types.PlayerData, chickenId: string): boolean
 	local chicken = data.chickens[chickenId]
@@ -16,11 +35,7 @@ function EggStock.collect(data: Types.PlayerData, chickenId: string): boolean
 		return false
 	end
 	chicken.uncollectedEggs -= 1
-
-	local byBreed = data.eggs.Farm
-	local byRarity = byBreed[chicken.breed] or {}
-	byBreed[chicken.breed] = byRarity
-	byRarity[chicken.rarity] = (byRarity[chicken.rarity] or 0) + 1
+	add(data.eggs.Farm, chicken.breed, chicken.rarity)
 	return true
 end
 
@@ -35,6 +50,18 @@ function EggStock.sellAll(data: Types.PlayerData): number
 	data.eggs.Farm = {}
 	data.money += sold * Config.eggSellPrice
 	return sold
+end
+
+-- False if the player cannot afford it. `random` returns a number from 0 to 1.
+function EggStock.buyRandom(data: Types.PlayerData, random: () -> number): boolean
+	if data.money < Config.randomEggPrice then
+		return false
+	end
+	data.money -= Config.randomEggPrice
+	local rarity = pick(Config.randomEggRarityChance, random())
+	local breed = pick(Config.randomEggBreedChance, random())
+	add(data.eggs.Shop, breed, rarity)
+	return true
 end
 
 return EggStock

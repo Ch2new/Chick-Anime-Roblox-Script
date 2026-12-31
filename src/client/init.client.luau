@@ -21,7 +21,10 @@ local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 local root = ReactRoblox.createRoot(Instance.new("Folder"))
 
 root:render(ReactRoblox.createPortal(
-	React.createElement("ScreenGui", { ResetOnSpawn = false }, {
+	React.createElement("ScreenGui", {
+		ResetOnSpawn = false,
+		DisplayOrder = 10, -- above the touch controls, which would take taps on the left side
+	}, {
 		App = React.createElement(App),
 	}),
 	playerGui

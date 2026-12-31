@@ -1,54 +1,68 @@
 --!strict
--- The shop on each farm, where its owner sells the eggs they collected.
+-- The shop on each farm, where its owner sells eggs and buys random ones (ไข่สุ่ม).
+-- The window is the client's; it asks for a sale or a purchase with a request.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Config = require(ReplicatedStorage.Shared.Config)
-local SellPrompt = require(ReplicatedStorage.Shared.SellPrompt)
+local ShopPrompt = require(ReplicatedStorage.Shared.ShopPrompt)
 local EggStock = require(script.Parent.Parent.EggStock)
 local FarmService = require(script.Parent.FarmService)
 local PlayerDataService = require(script.Parent.PlayerDataService)
+local RequestService = require(script.Parent.RequestService)
 
 local COUNTER_NAME = "CounterTrim" -- the front edge of the shop's counter
 local PROMPT_DISTANCE = 12 -- studs
 
 local ShopService = {}
 
+local random = Random.new()
+
+local function nextRandom(): number
+	return random:NextNumber()
+end
+
 local function addPrompt(owner: Player, build: Model)
 	local shop = build:FindFirstChild("Shop")
 	local counter = shop and shop:FindFirstChild(COUNTER_NAME, true)
 	if not counter then
-		warn(`FarmBuild.Shop has no {COUNTER_NAME}: eggs cannot be sold`)
+		warn(`FarmBuild.Shop has no {COUNTER_NAME}: the shop cannot be opened`)
 		return
 	end
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "ขายไข่ทั้งหมด"
-	prompt.ObjectText = `ฟองละ {Config.eggSellPrice} เหรียญ`
+	prompt.ActionText = "เปิดร้าน"
 	prompt.MaxActivationDistance = PROMPT_DISTANCE
 	prompt.RequiresLineOfSight = false
-	prompt:SetAttribute(SellPrompt.ownerAttribute, owner.UserId)
-	CollectionService:AddTag(prompt, SellPrompt.tag)
-	prompt.Triggered:Connect(function(player: Player)
-		-- Visitors may not touch anything (D17). Their client hides the prompt, but could lie.
-		if player ~= owner then
-			return
-		end
-		PlayerDataService.update(player, function(data)
-			return EggStock.sellAll(data) > 0
-		end)
-	end)
+	prompt:SetAttribute(ShopPrompt.ownerAttribute, owner.UserId)
+	CollectionService:AddTag(prompt, ShopPrompt.tag)
 
 	-- On an attachment, so the prompt sits at the middle of the counter.
 	local attachment = Instance.new("Attachment")
-	attachment.Name = "SellEggs"
+	attachment.Name = "Shop"
 	prompt.Parent = attachment
 	attachment.Parent = counter
 end
 
+-- Both only touch the data of the player who asks, so there is no farm to check (D17).
+local function sellEggs(player: Player): (boolean, string?)
+	local sold = PlayerDataService.update(player, function(data)
+		return EggStock.sellAll(data) > 0
+	end)
+	return sold, if sold then nil else "NoEggs"
+end
+
+local function buyRandomEgg(player: Player): (boolean, string?)
+	local bought = PlayerDataService.update(player, function(data)
+		return EggStock.buyRandom(data, nextRandom)
+	end)
+	return bought, if bought then nil else "NotEnoughMoney"
+end
+
 function ShopService.init()
 	FarmService.onBuilt(addPrompt)
+	RequestService.handle("SellEggs", sellEggs)
+	RequestService.handle("BuyRandomEgg", buyRandomEgg)
 end
 
 function ShopService.start() end

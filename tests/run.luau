@@ -510,6 +510,55 @@ test("selling pays 5 for each collected egg, and leaves bought eggs alone", func
 	equal(data.money, 45)
 end)
 
+-- Returns each number in turn, as Random:NextNumber() would.
+local function rolls(...: number): () -> number
+	local values, index = { ... }, 0
+	return function()
+		index += 1
+		return values[index]
+	end
+end
+
+test("a random egg costs 80 and is kept apart from farm eggs", function()
+	local data = newStock()
+	data.money = 100
+	equal(EggStock.buyRandom(data, rolls(0, 0)), true)
+	equal(data.money, 20)
+	local total = 0
+	for _, byRarity in data.eggs.Shop do
+		for _, count in byRarity do
+			total += count
+		end
+	end
+	equal(total, 1)
+	equal(next(data.eggs.Farm), nil)
+end)
+
+test("a random egg can be bought with exactly 80, but not with 79", function()
+	local data = newStock()
+	data.money = 79
+	equal(EggStock.buyRandom(data, rolls(0, 0)), false)
+	equal(data.money, 79)
+	equal(next(data.eggs.Shop), nil)
+	data.money = 80
+	equal(EggStock.buyRandom(data, rolls(0, 0)), true)
+	equal(data.money, 0)
+end)
+
+test("random eggs are 80% Common and 20% Uncommon, with each breed as likely", function()
+	local data = newStock()
+	data.money = 80 * 100 * 10
+	for rarity = 0, 99 do
+		for breed = 0, 9 do
+			EggStock.buyRandom(data, rolls((rarity + 0.5) / 100, (breed + 0.5) / 10))
+		end
+	end
+	equal(data.eggs.Shop.KhoLon.Common, 400)
+	equal(data.eggs.Shop.Mangosteen.Common, 400)
+	equal(data.eggs.Shop.KhoLon.Uncommon, 100)
+	equal(data.eggs.Shop.Mangosteen.Uncommon, 100)
+end)
+
 -- ChickenBehavior
 
 local ChickenBehavior = load("src/server/ChickenBehavior")
