@@ -1,6 +1,7 @@
 --!strict
 -- Runs each player's chickens while they are online: they lay on time, and walk around
--- the yard of their farm. The player picks up their own eggs by walking up to them.
+-- the yard of their farm. The player picks up their own eggs by walking up to them, and can
+-- pet (ลูบ) their chickens to get the next egg sooner.
 -- See Shared.Flocks for how clients get to see the chickens.
 
 local Players = game:GetService("Players")
@@ -8,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Flocks = require(ReplicatedStorage.Shared.Flocks)
+local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 local ChickenBehavior = require(script.Parent.Parent.ChickenBehavior)
 local EggLaying = require(script.Parent.Parent.EggLaying)
@@ -15,6 +17,7 @@ local EggStock = require(script.Parent.Parent.EggStock)
 local PlayerData = require(script.Parent.Parent.PlayerData)
 local FarmService = require(script.Parent.FarmService)
 local PlayerDataService = require(script.Parent.PlayerDataService)
+local RequestService = require(script.Parent.RequestService)
 
 local TICK_SECONDS = 0.25
 -- Only this many eggs per chicken are shown, to spare phones. All of them count.
@@ -23,10 +26,20 @@ local YARD_NAME = "YardGround"
 -- The front of the yard, from its centre: the hatchery, trough and tub are at the back.
 local AREA: ChickenBehavior.Area = { minX = -26, maxX = 26, minZ = -11, maxZ = 32 }
 local COLLECT_DISTANCE = 5 -- studs; a running player covers 4 between ticks
+-- Further than the client's prompt reaches, since the chicken and the player both move.
+local PET_DISTANCE = 16 -- studs
+local BAG_FULL_SECONDS = 5 -- between reminders that the bag is full
 local EGG_DISTANCE = 1.7 -- studs behind the chicken, just clear of its tail
 
 type Bird = { marker: Configuration, step: ChickenBehavior.Step, facing: Vector3, eggs: { PVInstance } }
-type Flock = { yard: BasePart, folder: Folder, chickens: Folder, eggs: Folder, birds: { [string]: Bird } }
+type Flock = {
+	yard: BasePart,
+	folder: Folder,
+	chickens: Folder,
+	eggs: Folder,
+	birds: { [string]: Bird },
+	toldBagFullAt: number,
+}
 
 local ChickenService = {}
 
@@ -64,6 +77,7 @@ local function getFlock(player: Player): Flock?
 		chickens = newFolder("Chickens", folder),
 		eggs = newFolder("Eggs", folder),
 		birds = {},
+		toldBagFullAt = -math.huge,
 	}
 	flocks[player] = flock
 	return flock
@@ -171,6 +185,7 @@ local function moveFlock(player: Player, data: Types.PlayerData, laid: { [string
 	for id, chicken in data.chickens do
 		local bird = flock.birds[id] or addBird(flock, id, chicken, now)
 		matchEggs(flock, bird, chicken, laid[id] == true, now)
+		bird.marker:SetAttribute("Petted", chicken.petted == true)
 		if bird.step.action ~= "LayEgg" and chicken.secondsUntilEgg <= ChickenBehavior.secondsBeforeEgg then
 			setStep(flock, bird, ChickenBehavior.layEgg(bird.step, now))
 		elseif now >= bird.step.endsAt then
@@ -179,11 +194,15 @@ local function moveFlock(player: Player, data: Types.PlayerData, laid: { [string
 	end
 end
 
--- Only looks at the player's own flock, so nobody can take someone else's eggs (D17).
-local function collectEggs(player: Player)
-	local flock = flocks[player]
+local function getBody(player: Player): BasePart?
 	local character = player.Character
-	local body = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Only looks at the player's own flock, so nobody can take someone else's eggs (D17).
+local function collectEggs(player: Player, now: number)
+	local flock = flocks[player]
+	local body = getBody(player)
 	if not flock or not body then
 		return
 	end
@@ -211,11 +230,47 @@ local function collectEggs(player: Player)
 		return #taken > 0
 	end)
 	if collected then
+		local positions: { Vector3 } = {}
 		for _, found in taken do
+			table.insert(positions, found.egg:GetPivot().Position)
 			table.remove(found.bird.eggs, table.find(found.bird.eggs, found.egg))
 			found.egg:Destroy()
 		end
+		Remotes.fireClient("EggsCollected", player, positions)
 	end
+	if #taken < #near and now - flock.toldBagFullAt >= BAG_FULL_SECONDS then
+		flock.toldBagFullAt = now
+		Remotes.fireClient("BagFull", player)
+	end
+end
+
+-- Only finds chickens of the player's own flock, so nobody can pet someone else's (D17).
+local function petChicken(player: Player, id: string): (boolean, string?)
+	local flock = flocks[player]
+	local bird = flock and flock.birds[id]
+	local body = getBody(player)
+	if not bird or not body then
+		return false, "NoChicken"
+	end
+	local now = Workspace:GetServerTimeNow()
+	local place = onGround(flock, ChickenBehavior.position(bird.step, now))
+	if (place - body.Position).Magnitude > PET_DISTANCE then
+		return false, "TooFar"
+	end
+	-- Laying includes a moment after the egg is out.
+	if bird.step.action == "LayEgg" then
+		return false, "Laying"
+	end
+	local petted = PlayerDataService.update(player, function(data)
+		local chicken = data.chickens[id]
+		return chicken ~= nil and EggLaying.pet(chicken)
+	end)
+	if not petted then
+		return false, "AlreadyPetted"
+	end
+	bird.marker:SetAttribute("Petted", true)
+	setStep(flock, bird, ChickenBehavior.happy(bird.step, now))
+	return true, nil
 end
 
 local function tickPlayer(player: Player, seconds: number, now: number)
@@ -223,7 +278,7 @@ local function tickPlayer(player: Player, seconds: number, now: number)
 	local data = PlayerData.get(player)
 	if data then
 		moveFlock(player, data, laid, now)
-		collectEggs(player)
+		collectEggs(player, now)
 	end
 end
 
@@ -240,6 +295,7 @@ local function tick(seconds: number)
 end
 
 function ChickenService.init()
+	RequestService.handle("PetChicken", petChicken)
 	root = newFolder(Flocks.folderName, Workspace)
 	local models = ReplicatedStorage:FindFirstChild(Flocks.modelFolderName)
 	eggModel = models and models:FindFirstChild(Flocks.eggModelName) :: PVInstance?

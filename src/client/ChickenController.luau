@@ -1,12 +1,16 @@
 --!strict
--- Draws every player's chickens from what the server says they do (see Shared.Flocks).
+-- Draws every player's chickens, and gives them a voice, from what the server says they do
+-- (see Shared.Flocks).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Flocks = require(ReplicatedStorage.Shared.Flocks)
 local ChickenAnimations = require(script.Parent.ChickenAnimations)
+local ChickenVoice = require(script.Parent.ChickenVoice)
+local Petting = require(script.Parent.Petting)
 
 local BREED_NAMES: { [string]: string } = { KhoLon = "ไก่คอล่อน", Mangosteen = "ไก่มังคุด" }
 
@@ -20,6 +24,8 @@ type Chicken = {
 	marker: Instance,
 	model: PVInstance,
 	animator: ChickenAnimations.Animator,
+	voice: ChickenVoice.Voice,
+	hearts: ParticleEmitter,
 	playing: number?, -- StartedAt of the step whose clip is playing
 	facing: Vector3,
 	step: number?, -- StartedAt of the step being drawn
@@ -30,6 +36,17 @@ type Chicken = {
 local ChickenController = {}
 
 local chickens: { [Instance]: Chicken } = {}
+
+local function breedName(marker: Instance): string
+	local breed = marker:GetAttribute("Breed") :: string
+	return BREED_NAMES[breed] or breed
+end
+
+local function isMine(marker: Instance): boolean
+	local flock = marker:FindFirstAncestorWhichIsA("Folder")
+	local owner = flock and flock.Parent
+	return owner ~= nil and owner.Name == tostring(Players.LocalPlayer.UserId)
+end
 
 local function addLabel(marker: Instance, model: Instance)
 	local gui = Instance.new("BillboardGui")
@@ -45,8 +62,7 @@ local function addLabel(marker: Instance, model: Instance)
 	text.TextSize = 22
 	text.TextColor3 = Color3.new(1, 1, 1)
 	text.TextStrokeTransparency = 0.3
-	local breed = marker:GetAttribute("Breed") :: string
-	text.Text = `{BREED_NAMES[breed] or breed}\n{marker:GetAttribute("Rarity")}`
+	text.Text = `{breedName(marker)}\n{marker:GetAttribute("Rarity")}`
 	text.Parent = gui
 	gui.Parent = model
 end
@@ -67,8 +83,11 @@ local function add(marker: Instance)
 		return
 	end
 
-	local model = template:Clone() :: PVInstance
+	local model = template:Clone() :: BasePart
 	addLabel(marker, model)
+	if isMine(marker) then
+		Petting.addPrompt(marker, model, breedName(marker))
+	end
 	local facing = marker:GetAttribute("Facing") :: Vector3
 	model:PivotTo(CFrame.lookAlong(marker:GetAttribute("From") :: Vector3, facing))
 	model.Parent = Workspace
@@ -76,6 +95,8 @@ local function add(marker: Instance)
 		marker = marker,
 		model = model,
 		animator = ChickenAnimations.new(model),
+		voice = ChickenVoice.new(model),
+		hearts = Petting.newHearts(model),
 		playing = nil,
 		facing = facing,
 		step = nil,
@@ -124,7 +145,12 @@ local function draw(chicken: Chicken, now: number, seconds: number, camera: Vect
 		chicken.playing = startedAt
 		local action = marker:GetAttribute("Action") :: ChickenAnimations.ClipName
 		local rate = if action == "Walk" then (to - from).Magnitude / duration / STRIDE_SPEED else 1
-		chicken.animator:play(action, rate, math.max(0, now - startedAt))
+		local elapsed = math.max(0, now - startedAt)
+		chicken.animator:play(action, rate, elapsed)
+		chicken.voice:startStep(action, elapsed)
+		if action == "Happy" then
+			Petting.showHearts(chicken.hearts)
+		end
 	end
 	chicken.animator:step(seconds)
 end

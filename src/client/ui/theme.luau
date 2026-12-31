@@ -8,6 +8,7 @@ return table.freeze({
 	card = Color3.fromRGB(246, 226, 190),
 	ink = Color3.fromRGB(74, 44, 28),
 	money = Color3.fromRGB(255, 214, 92),
+	coinEdge = Color3.fromRGB(214, 140, 40),
 	egg = Color3.fromRGB(255, 240, 214),
 	action = Color3.fromRGB(70, 150, 72),
 	disabled = Color3.fromRGB(150, 134, 116),

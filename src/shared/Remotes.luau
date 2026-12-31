@@ -22,7 +22,8 @@ export type RequestName =
 	| "Harvest"
 	| "BuyField"
 	| "BuyBag"
-export type EventName = "PlayerData"
+	| "PetChicken"
+export type EventName = "PlayerData" | "EggsCollected" | "BagFull"
 
 -- `args` lists the typeof() of each argument; RequestService rejects anything else.
 local requests: { [RequestName]: { args: { string } } } = {
@@ -37,10 +38,13 @@ local requests: { [RequestName]: { args: { string } } } = {
 	-- The number is the upgrade the player saw, so a double tap can't buy two.
 	BuyField = { args = { "number" } },
 	BuyBag = { args = { "number" } },
+	PetChicken = { args = { "string" } }, -- (chicken ID)
 }
 
 local events: { [EventName]: true } = {
 	PlayerData = true, -- (snapshot: Types.PlayerDataSnapshot)
+	EggsCollected = true, -- (positions: { Vector3 }): where each egg was picked up
+	BagFull = true, -- (): there are eggs at the player's feet, but no room for them
 }
 
 local Remotes = {}
