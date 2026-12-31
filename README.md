@@ -51,9 +51,16 @@ Kho Lon is made in `art/kho-lon`. After changing `kho_lon.blend`, in that folder
 1. `blender -b kho_lon.blend --factory-startup --python-exit-code 1 -P export_roblox.py`
    writes the mesh and `src/client/ChickenAnimations/KhoLonClips.luau`.
 2. If only the animations changed, that is all, unless their timing did: then also update the
-   clip lengths in `src/server/ChickenBehavior.luau` and `STRIDE_SPEED` in
+   clip lengths in `src/server/ChickenBehavior.luau` and `src/shared/Flocks.luau`, and `STRIDE_SPEED` in
    `src/client/ChickenController.luau`. If the mesh or colors changed, run `lune run pack_roblox.luau` and
    follow `import_roblox.luau` to upload the mesh and replace the models.
+
+## Sounds and images
+
+`src/client/sounds.luau` lists every sound. They are public ones from the Creator Store. An
+uploaded sound only plays in experiences its owner allows, so check a new one in the team's place
+from an account that does not own it. The heart shown when a chicken is petted is `art/ui/heart.png`
+(AI-generated); after changing it, upload it and update the ID in `src/client/Petting.luau`.
 
 ## Building
 

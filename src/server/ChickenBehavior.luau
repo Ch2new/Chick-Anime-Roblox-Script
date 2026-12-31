@@ -1,8 +1,12 @@
 --!strict
--- What a chicken does on its farm, one step at a time. No Roblox APIs: ChickenService
+-- What a chicken does on its farm, one step at a time. No Roblox APIs beyond requiring modules: ChickenService
 -- turns x and z into places in the yard.
 
-export type Action = "Idle" | "Eat" | "Walk" | "LayEgg"
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Flocks = require(ReplicatedStorage.Shared.Flocks)
+
+export type Action = "Idle" | "Eat" | "Walk" | "LayEgg" | "Happy"
 export type Area = { minX: number, maxX: number, minZ: number, maxZ: number }
 export type Step = {
 	action: Action,
@@ -21,9 +25,6 @@ local EAT_SECONDS = 3.2 -- one round of the Eat clip
 local LAY_SECONDS = 4 -- the whole LayEgg clip
 
 local ChickenBehavior = {}
-
--- How far into the LayEgg clip the egg comes out.
-ChickenBehavior.secondsBeforeEgg = 2.2
 
 local function stay(action: Action, x: number, z: number, now: number, seconds: number): Step
 	return { action = action, fromX = x, fromZ = z, toX = x, toZ = z, startedAt = now, endsAt = now + seconds }
@@ -53,7 +54,7 @@ end
 
 function ChickenBehavior.next(step: Step, now: number, area: Area, random: () -> number): Step
 	local x, z = ChickenBehavior.position(step, now)
-	if step.action == "Walk" or step.action == "LayEgg" then
+	if step.action == "Walk" or step.action == "LayEgg" or step.action == "Happy" then
 		return rest(x, z, now, random)
 	end
 
@@ -76,6 +77,11 @@ end
 function ChickenBehavior.layEgg(step: Step, now: number): Step
 	local x, z = ChickenBehavior.position(step, now)
 	return stay("LayEgg", x, z, now, LAY_SECONDS)
+end
+
+function ChickenBehavior.happy(step: Step, now: number): Step
+	local x, z = ChickenBehavior.position(step, now)
+	return stay("Happy", x, z, now, Flocks.happySeconds)
 end
 
 return ChickenBehavior

@@ -1,5 +1,5 @@
 --!strict
--- The whole UI: the player's money and eggs, their seeds and bag, and the shop while it
+-- The whole UI: the player's money, eggs and next goal, their seeds and bag, and the shop while it
 -- is open.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,29 +8,15 @@ local React = require(ReplicatedStorage.Packages.React)
 local Types = require(ReplicatedStorage.Shared.Types)
 local PlayerDataController = require(script.Parent.Parent.PlayerDataController)
 local ShopController = require(script.Parent.Parent.ShopController)
+local Counter = require(script.Parent.Counter)
+local MoneyCounter = require(script.Parent.MoneyCounter)
 local NoticeLabel = require(script.Parent.NoticeLabel)
+local RandomEggGoal = require(script.Parent.RandomEggGoal)
 local SeedBar = require(script.Parent.SeedBar)
 local ShopWindow = require(script.Parent.ShopWindow)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
-
-local function Counter(props: { order: number, label: string, value: number, color: Color3 })
-	return e("TextLabel", {
-		LayoutOrder = props.order,
-		AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 40),
-		BackgroundColor3 = theme.panel,
-		BackgroundTransparency = 0.15,
-		Font = theme.font,
-		Text = `{props.label} {props.value}`,
-		TextColor3 = props.color,
-		TextSize = 24,
-	}, {
-		Corner = e("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		Padding = e("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }),
-	})
-end
 
 local function App()
 	local data, setData = React.useState(nil :: Types.PlayerDataSnapshot?)
@@ -58,21 +44,16 @@ local function App()
 			Padding = UDim.new(0, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
-		Money = e(Counter, {
-			order = 1,
-			label = "เหรียญ",
-			value = data.money,
-			color = theme.money,
-		}),
+		Money = e(MoneyCounter, { order = 1, value = data.money }),
 		Eggs = e(Counter, {
 			order = 2,
-			label = "ไข่",
-			value = PlayerDataController.countFarmEggs(data),
+			text = `ไข่ {PlayerDataController.countFarmEggs(data)}`,
 			color = theme.egg,
 		}),
 	})
 	return e(React.Fragment, nil, {
 		Counters = counters,
+		Goal = if shopIsOpen then nil else e(RandomEggGoal, { money = data.money }),
 		Seeds = if shopIsOpen then nil else e(SeedBar, { data = data }),
 		Shop = if shopIsOpen then e(ShopWindow, { data = data }) else nil,
 		Notice = e(NoticeLabel),

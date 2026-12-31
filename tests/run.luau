@@ -470,6 +470,41 @@ test("laying carries on from the saved time, and keeps what is left over", funct
 	equal(chicken.secondsUntilEgg, 13)
 end)
 
+local function countEggs(chicken: any, minutes: number, pet: boolean): number
+	for _ = 1, minutes * 60 * 4 do
+		if pet then
+			EggLaying.pet(chicken)
+		end
+		EggLaying.advance(chicken, 0.25)
+	end
+	return chicken.uncollectedEggs
+end
+
+test("petting for every egg gives a quarter more eggs, whatever the rarity", function()
+	equal(countEggs(newChicken("Common", 15), 1, true), 5)
+	equal(countEggs(newChicken("Uncommon", 10), 2, true), 15)
+end)
+
+test("a chicken can be petted once per egg", function()
+	local chicken = newChicken("Common", 15)
+	equal(EggLaying.pet(chicken), true)
+	equal(chicken.secondsUntilEgg, 12)
+	equal(EggLaying.pet(chicken), false)
+	equal(chicken.secondsUntilEgg, 12)
+	EggLaying.advance(chicken, 12)
+	equal(EggLaying.pet(chicken), true)
+	equal(chicken.secondsUntilEgg, 12)
+end)
+
+test("petting leaves time to be happy (2.4 s) and then sit down to lay (2.2 s)", function()
+	local soon, tooLate = newChicken("Common", 6), newChicken("Common", 4.5)
+	equal(EggLaying.pet(soon), true)
+	assert(math.abs(soon.secondsUntilEgg - 4.6) < 1e-6, "the egg waits for both")
+	equal(EggLaying.canPet(tooLate), false)
+	equal(EggLaying.pet(tooLate), false)
+	equal(tooLate.secondsUntilEgg, 4.5)
+end)
+
 -- EggStock
 
 local EggStock = load("src/server/EggStock")
@@ -610,6 +645,22 @@ test("a chicken stops where it is to lay", function()
 	equal(lay.toX, 2)
 	equal(lay.toZ, 1)
 	equal(lay.endsAt, 15)
+end)
+
+-- newEggPopPitch
+
+test("eggs picked up in a row pop higher and higher, up to an octave, until a pause", function()
+	local popPitch = load("src/client/newEggPopPitch")()
+	equal(popPitch(10), 1)
+	local last = 1
+	for egg = 1, 5 do
+		local pitch = popPitch(10 + egg * 0.5)
+		assert(pitch > last, "each pop is higher")
+		last = pitch
+	end
+	equal(last, 2)
+	equal(popPitch(13), 2)
+	equal(popPitch(20), 1)
 end)
 
 -- FarmService

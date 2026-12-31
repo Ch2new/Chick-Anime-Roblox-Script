@@ -79,6 +79,8 @@ local Config = {
 	layEggSeconds = 15, -- a Common layer
 	rarityOutputMultiplier = rarityOutputMultiplier,
 	eggSellPrice = 5,
+	-- Petting (ลูบ) skips this much of the time a chicken takes per egg, once per egg.
+	petTimeSkipped = 0.2,
 
 	-- Random eggs and hatching
 	randomEggPrice = 80,

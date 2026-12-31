@@ -24,6 +24,9 @@ export type Chicken = {
 	rarity: Rarity,
 	secondsUntilEgg: number,
 	uncollectedEggs: number,
+	-- Whether its next egg was already sped up by petting. Missing means no, so saves from
+	-- before petting need no migration.
+	petted: boolean?,
 }
 
 export type Egg = {
