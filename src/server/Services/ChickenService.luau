@@ -200,16 +200,18 @@ local function collectEggs(player: Player)
 		return
 	end
 
+	-- The bag may have room for only some of them.
+	local taken: typeof(near) = {}
 	local collected = PlayerDataService.update(player, function(data)
 		for _, found in near do
-			if not EggStock.collect(data, found.id) then
-				return false
+			if EggStock.collect(data, found.id) then
+				table.insert(taken, found)
 			end
 		end
-		return true
+		return #taken > 0
 	end)
 	if collected then
-		for _, found in near do
+		for _, found in taken do
 			table.remove(found.bird.eggs, table.find(found.bird.eggs, found.egg))
 			found.egg:Destroy()
 		end

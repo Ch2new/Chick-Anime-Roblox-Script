@@ -22,6 +22,16 @@ The server gives each player a farm from this layout:
   removed when they leave. The server moves its pivot onto the farm's pivot, so set both
   with "Edit Pivot" at the same place relative to the farm.
 
+Crops need these names inside `FarmBuild` and `ReplicatedStorage`:
+
+- `FarmBuild.CropArea.Step01_Field01` to `Step06_Field06`, each with `Cells.Cell01` to
+  `Cell09`. A cell has a part `Soil`, with an attachment where the plant stands.
+- Fields 2 to 6 also have a model `Locked`: what covers the field until it is unlocked,
+  with a part `SignBoard` whose `Action` labels show the price.
+- Parts named `Plant` in a field are decoration for Studio; the server removes them.
+- `ReplicatedStorage.Vegetables` has `Veg_<Crop>_S1` to `_S3` for every crop in `Config`,
+  with the pivot at the bottom of the plant.
+
 Set the place's maximum players to 6 (Game Settings in Studio or the Creator Hub), one
 per farm.
 

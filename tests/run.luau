@@ -25,6 +25,9 @@ local RequestGate = load("src/server/RequestGate")
 local PlayerSnapshot = load("src/server/PlayerSnapshot")
 local Schema = load("src/server/PlayerData/Schema")
 local Config = load("src/shared/Config")
+local Bag = load("src/server/Bag")
+local Crops = load("src/server/Crops")
+local pickSeed = load("src/client/pickSeed")
 
 -- RequestGate
 
@@ -548,15 +551,24 @@ end)
 test("random eggs are 80% Common and 20% Uncommon, with each breed as likely", function()
 	local data = newStock()
 	data.money = 80 * 100 * 10
+	local bought: { [string]: number } = {}
 	for rarity = 0, 99 do
 		for breed = 0, 9 do
-			EggStock.buyRandom(data, rolls((rarity + 0.5) / 100, (breed + 0.5) / 10))
+			-- Into an empty bag each time, which could not hold them all.
+			data.eggs.Shop = {}
+			equal(EggStock.buyRandom(data, rolls((rarity + 0.5) / 100, (breed + 0.5) / 10)), true)
+			for gotBreed, byRarity in data.eggs.Shop do
+				for gotRarity, count in byRarity do
+					local key = `{gotBreed} {gotRarity}`
+					bought[key] = (bought[key] or 0) + count
+				end
+			end
 		end
 	end
-	equal(data.eggs.Shop.KhoLon.Common, 400)
-	equal(data.eggs.Shop.Mangosteen.Common, 400)
-	equal(data.eggs.Shop.KhoLon.Uncommon, 100)
-	equal(data.eggs.Shop.Mangosteen.Uncommon, 100)
+	equal(bought["KhoLon Common"], 400)
+	equal(bought["Mangosteen Common"], 400)
+	equal(bought["KhoLon Uncommon"], 100)
+	equal(bought["Mangosteen Uncommon"], 100)
 end)
 
 -- ChickenBehavior
@@ -771,6 +783,224 @@ test("a map without farms assigns nothing", function()
 	local player = { Name = "player" } :: any
 	Players.PlayerAdded:Fire(player)
 	equal(service.get(player), nil)
+end)
+
+-- Crops
+
+-- A save as a player first gets it: one field and the starter seeds.
+local function newCropData()
+	local data = Schema.template()
+	Schema.grantStarter(data)
+	return data
+end
+
+local function refused(reason: string, ok: boolean, actual: string?)
+	equal(ok, false)
+	equal(actual, reason)
+end
+
+test("saves from before crops get the starter seeds, once", function()
+	local data = Schema.template()
+	data.starterGranted = true
+	Schema.grantStarter(data)
+	Schema.grantStarter(data)
+	equal(data.seeds.Lettuce, 9)
+	equal(next(data.chickens), nil)
+end)
+
+test("planting uses one seed and starts the timer", function()
+	local data = newCropData()
+	equal(Crops.plant(data, 1, 9, "Lettuce"), true)
+	equal(data.seeds.Lettuce, 8)
+	equal(data.crops["1-9"].crop, "Lettuce")
+	equal(data.crops["1-9"].secondsRemaining, Config.crops.Lettuce.growSeconds)
+end)
+
+test("planting is refused in locked, taken or unknown cells, and without seeds", function()
+	local data = newCropData()
+	refused("BadArguments", Crops.plant(data, 2, 1, "Lettuce"))
+	for _, cell in { 0, 10, 1.5, -1 } do
+		refused("BadArguments", Crops.plant(data, 1, cell, "Lettuce"))
+	end
+	refused("BadArguments", Crops.plant(data, 1, 1, "Rice"))
+	refused("NoSeeds", Crops.plant(data, 1, 1, "Kale"))
+	equal(Crops.plant(data, 1, 1, "Lettuce"), true)
+	refused("CellTaken", Crops.plant(data, 1, 1, "Lettuce"))
+	equal(data.seeds.Lettuce, 8)
+end)
+
+test("the last seed leaves no empty stack in the bag", function()
+	local data = newCropData()
+	for cell = 1, 9 do
+		equal(Crops.plant(data, 1, cell, "Lettuce"), true)
+	end
+	equal(data.seeds.Lettuce, nil)
+	equal(Bag.slotsUsed(data), 0)
+end)
+
+test("a crop goes through its stages, and stays ripe", function()
+	local data = newCropData()
+	Crops.plant(data, 1, 1, "Lettuce")
+	local planted = data.crops["1-1"]
+	local half = Config.crops.Lettuce.growSeconds / 2
+	equal(Crops.stage(planted), 1)
+	Crops.grow(data, half)
+	equal(Crops.stage(planted), 2)
+	Crops.grow(data, half - 0.5)
+	equal(Crops.stage(planted), 2)
+	Crops.grow(data, 1)
+	equal(Crops.stage(planted), 3)
+	Crops.grow(data, 1e6)
+	equal(planted.secondsRemaining, 0)
+end)
+
+test("only a ripe crop can be harvested, once", function()
+	local data = newCropData()
+	refused("NotRipe", Crops.harvest(data, 1, 1))
+	Crops.plant(data, 1, 1, "Lettuce")
+	refused("NotRipe", Crops.harvest(data, 1, 1))
+	Crops.grow(data, Config.crops.Lettuce.growSeconds)
+	equal(Crops.harvest(data, 1, 1), true)
+	equal(data.vegetables.Lettuce, 1)
+	equal(data.crops["1-1"], nil)
+	refused("NotRipe", Crops.harvest(data, 1, 1))
+	equal(data.vegetables.Lettuce, 1)
+end)
+
+test("a full bag refuses a harvest and keeps the crop, unless its stack has room", function()
+	local data = newCropData()
+	local perSlot = Config.itemsPerSlot
+	Crops.plant(data, 1, 1, "Lettuce")
+	Crops.grow(data, Config.crops.Lettuce.growSeconds)
+	data.seeds = { Kale = perSlot * Config.bags[1].slots }
+	refused("BagFull", Crops.harvest(data, 1, 1))
+	equal(data.crops["1-1"].secondsRemaining, 0)
+	equal(data.vegetables.Lettuce, nil)
+
+	data.seeds = { Kale = perSlot * (Config.bags[1].slots - 1) }
+	data.vegetables = { Lettuce = perSlot - 1 }
+	equal(Crops.harvest(data, 1, 1), true)
+	equal(data.vegetables.Lettuce, perSlot)
+end)
+
+test("bag slots count seeds, vegetables and eggs, with eggs stacked by rarity", function()
+	local data = Schema.template()
+	data.seeds = { Lettuce = 11, Kale = 1 } -- 2 + 1
+	data.vegetables = { Lettuce = 10 } -- 1
+	data.eggs = {
+		Farm = { KhoLon = { Common = 4 } },
+		Shop = { Mangosteen = { Common = 6, Uncommon = 1 } }, -- 10 Common + 1 Uncommon: 2
+	}
+	equal(Bag.slotsUsed(data), 6)
+	equal(PlayerSnapshot.from(data).bagSlotsUsed, 6)
+end)
+
+test("a full bag refuses eggs, unless their stack has room", function()
+	local data = newStock()
+	local full = Config.itemsPerSlot * Config.bags[1].slots
+	data.money = 1000
+	data.chickens["1"].uncollectedEggs = 2
+	data.seeds = { Kale = full }
+	equal(EggStock.collect(data, "1"), false)
+	equal(data.chickens["1"].uncollectedEggs, 2)
+	refused("BagFull", EggStock.buyRandom(data, rolls(0, 0)))
+	equal(data.money, 1000)
+
+	-- One slot left, which holds 9 Common eggs.
+	data.seeds = { Kale = full - Config.itemsPerSlot }
+	data.eggs.Farm = { KhoLon = { Common = 9 } }
+	-- Common would fit but Uncommon would not, whatever the roll.
+	refused("BagFull", EggStock.buyRandom(data, rolls(0, 0)))
+	equal(EggStock.collect(data, "1"), true)
+	equal(EggStock.collect(data, "1"), false)
+	equal(data.eggs.Farm.KhoLon.Common, 10)
+end)
+
+test("the seed bar starts on the first seed, and never switches by itself", function()
+	local order = { "Lettuce", "Kale" }
+	equal(pickSeed(nil, { Kale = 1 }, order), "Kale")
+	equal(pickSeed("Kale", { Lettuce = 1, Kale = 1 }, order), "Kale")
+	equal(pickSeed("Kale", { Lettuce = 1 }, order), nil)
+	equal(pickSeed(nil, {}, order), nil)
+end)
+
+test("buying seeds takes the money, and refuses bad amounts", function()
+	local data = Schema.template()
+	data.money = 25
+	equal(Crops.buySeeds(data, "Lettuce", 10), true)
+	equal(data.money, 5)
+	equal(data.seeds.Lettuce, 10)
+	refused("NotEnoughMoney", Crops.buySeeds(data, "Kale", 1))
+	refused("BadArguments", Crops.buySeeds(data, "Rice", 1))
+	for _, amount in { 0, -1, 1.5, 11 } do
+		refused("BadArguments", Crops.buySeeds(data, "Lettuce", amount))
+	end
+end)
+
+test("a refused purchase keeps the money when the bag is full", function()
+	local service, state = newService()
+	state.data.money = 100
+	state.data.seeds = { Kale = Config.itemsPerSlot * Config.bags[1].slots }
+	local reason
+	equal(service.update("player", function(data)
+		local ok, problem = Crops.buySeeds(data, "Lettuce", 1)
+		reason = problem
+		return ok
+	end), false)
+	equal(reason, "BagFull")
+	equal(state.data.money, 100)
+	equal(state.data.seeds.Lettuce, nil)
+end)
+
+test("selling vegetables leaves seeds and eggs", function()
+	local data = newCropData()
+	refused("NothingToSell", Crops.sellVegetables(data))
+	data.vegetables = { Lettuce = 3, Pumpkin = 2 }
+	data.eggs.Farm = { KhoLon = { Common = 1 } }
+	equal(Crops.sellVegetables(data), true)
+	equal(data.money, 3 * 4 + 2 * 85)
+	equal(next(data.vegetables), nil)
+	equal(data.seeds.Lettuce, 9)
+	equal(data.eggs.Farm.KhoLon.Common, 1)
+end)
+
+test("seeds sell back at the price they cost, one kind at a time", function()
+	local data = Schema.template()
+	data.seeds = { Lettuce = 9, Kale = 2 }
+	equal(Crops.sellSeeds(data, "Kale"), true)
+	equal(data.money, 12)
+	equal(data.seeds.Kale, nil)
+	equal(data.seeds.Lettuce, 9)
+	refused("NothingToSell", Crops.sellSeeds(data, "Kale"))
+	refused("NothingToSell", Crops.sellSeeds(data, "Rice"))
+end)
+
+test("fields and bags are bought in order, and a double tap buys one", function()
+	for _, case in {
+		{ buy = Crops.buyField, key = "fields", list = Config.fields },
+		{ buy = Crops.buyBag, key = "bag", list = Config.bags },
+	} :: { any } do
+		local data = Schema.template() :: any
+		data.money = case.list[2].price - 1
+		refused("NotEnoughMoney", case.buy(data, 2))
+		data.money = 1e6
+		refused("NotNext", case.buy(data, 3))
+		equal(case.buy(data, 2), true)
+		refused("NotNext", case.buy(data, 2))
+		equal(data[case.key], 2)
+		equal(data.money, 1e6 - case.list[2].price)
+		for index = 3, #case.list do
+			equal(case.buy(data, index), true)
+		end
+		refused("NotNext", case.buy(data, #case.list + 1))
+	end
+end)
+
+test("an unlocked field can be planted", function()
+	local data = newCropData()
+	data.money = Config.fields[2].price
+	equal(Crops.buyField(data, 2), true)
+	equal(Crops.plant(data, 2, 1, "Lettuce"), true)
 end)
 
 if failures > 0 then

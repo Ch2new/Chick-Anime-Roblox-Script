@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Types = require(ReplicatedStorage.Shared.Types)
+local Bag = require(script.Parent.Bag)
 
 local EggStock = {}
 
@@ -28,10 +29,11 @@ local function pick<K>(chances: { [K]: number }, roll: number): K
 	return last -- also when rounding leaves a little of `roll`
 end
 
--- Moves one egg from under a chicken to the player. False if there is none.
+-- Moves one egg from under a chicken to the player. False if there is none, or no room in
+-- their bag.
 function EggStock.collect(data: Types.PlayerData, chickenId: string): boolean
 	local chicken = data.chickens[chickenId]
-	if not chicken or chicken.uncollectedEggs < 1 then
+	if not chicken or chicken.uncollectedEggs < 1 or not Bag.hasRoomForEgg(data, chicken.rarity) then
 		return false
 	end
 	chicken.uncollectedEggs -= 1
@@ -52,16 +54,23 @@ function EggStock.sellAll(data: Types.PlayerData): number
 	return sold
 end
 
--- False if the player cannot afford it. `random` returns a number from 0 to 1.
-function EggStock.buyRandom(data: Types.PlayerData, random: () -> number): boolean
+-- False and a reason if refused. `random` returns a number from 0 to 1.
+function EggStock.buyRandom(data: Types.PlayerData, random: () -> number): (boolean, string?)
 	if data.money < Config.randomEggPrice then
-		return false
+		return false, "NotEnoughMoney"
+	end
+	-- Every rarity must fit. Otherwise whether it is refused would depend on the roll, and
+	-- a player could keep trying until they get the rarity that fits.
+	for rarity in Config.randomEggRarityChance do
+		if not Bag.hasRoomForEgg(data, rarity) then
+			return false, "BagFull"
+		end
 	end
 	data.money -= Config.randomEggPrice
 	local rarity = pick(Config.randomEggRarityChance, random())
 	local breed = pick(Config.randomEggBreedChance, random())
 	add(data.eggs.Shop, breed, rarity)
-	return true
+	return true, nil
 end
 
 return EggStock

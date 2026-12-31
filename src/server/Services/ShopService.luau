@@ -53,10 +53,13 @@ local function sellEggs(player: Player): (boolean, string?)
 end
 
 local function buyRandomEgg(player: Player): (boolean, string?)
+	local reason: string? = nil
 	local bought = PlayerDataService.update(player, function(data)
-		return EggStock.buyRandom(data, nextRandom)
+		local ok, problem = EggStock.buyRandom(data, nextRandom)
+		reason = problem
+		return ok
 	end)
-	return bought, if bought then nil else "NotEnoughMoney"
+	return bought, reason
 end
 
 function ShopService.init()

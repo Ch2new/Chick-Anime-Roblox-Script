@@ -13,6 +13,8 @@ local services: { Service } = {
 	require(script.Services.ChickenService),
 	require(script.Services.ShopService),
 	require(script.Services.RequestService),
+	require(script.Services.CropService),
+	require(script.Services.PurchaseService),
 	require(script.Services.CmdrService),
 	require(script.Services.DebugService),
 }

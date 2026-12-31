@@ -1,5 +1,6 @@
 --!strict
--- The whole UI: the player's money and eggs, and the shop while it is open.
+-- The whole UI: the player's money and eggs, their seeds and bag, and the shop while it
+-- is open.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -7,6 +8,8 @@ local React = require(ReplicatedStorage.Packages.React)
 local Types = require(ReplicatedStorage.Shared.Types)
 local PlayerDataController = require(script.Parent.Parent.PlayerDataController)
 local ShopController = require(script.Parent.Parent.ShopController)
+local NoticeLabel = require(script.Parent.NoticeLabel)
+local SeedBar = require(script.Parent.SeedBar)
 local ShopWindow = require(script.Parent.ShopWindow)
 local theme = require(script.Parent.theme)
 
@@ -70,7 +73,9 @@ local function App()
 	})
 	return e(React.Fragment, nil, {
 		Counters = counters,
+		Seeds = if shopIsOpen then nil else e(SeedBar, { data = data }),
 		Shop = if shopIsOpen then e(ShopWindow, { data = data }) else nil,
+		Notice = e(NoticeLabel),
 	})
 end
 

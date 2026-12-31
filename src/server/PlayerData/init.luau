@@ -22,6 +22,8 @@ local DEV_STORE_ATTRIBUTE = "UseDevDataStore"
 -- ProfileStore drops its own time limit when given a Cancel function, so load() sets one.
 local LOAD_TIMEOUT_SECONDS = 120
 
+local SAVE_RETRY_SECONDS = 10
+
 local LOAD_FAILED_MESSAGE = "โหลดข้อมูลฟาร์มไม่สำเร็จ ลองเข้าเกมใหม่อีกครั้งนะ"
 local SESSION_ENDED_MESSAGE = "การเชื่อมต่อข้อมูลฟาร์มหลุด ลองเข้าเกมใหม่อีกครั้งนะ"
 local RESET_MESSAGE = "รีเซ็ตข้อมูลแล้ว เข้าเกมใหม่ได้เลย"
@@ -127,6 +129,32 @@ function PlayerData.get(player: Player): Data?
 		return profile.Data
 	end
 	return nil
+end
+
+-- Yields until a save that passes `isSaved` has reached the DataStore. Returns false if
+-- the session ends first.
+function PlayerData.waitUntilSaved(player: Player, isSaved: (saved: any) -> boolean): boolean
+	local profile = profiles[player]
+	if not profile then
+		return false
+	end
+	if isSaved(profile.LastSavedData) then
+		return true
+	end
+	while profile:IsActive() do
+		local before = profile.LastSavedData
+		profile:Save()
+		if profile.LastSavedData == before then
+			profile.OnAfterSave:Wait()
+		end
+		if isSaved(profile.LastSavedData) then
+			return true
+		end
+		if profile:IsActive() then
+			task.wait(SAVE_RETRY_SECONDS)
+		end
+	end
+	return false
 end
 
 -- Wipes the save and kicks the player, so every service starts over from the new data.

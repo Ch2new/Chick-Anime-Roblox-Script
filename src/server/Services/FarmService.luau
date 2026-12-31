@@ -46,6 +46,11 @@ function FarmService.get(player: Player): Instance?
 	return farmOf[player]
 end
 
+-- The copy of FarmBuild on the player's farm. Nil if there is none.
+function FarmService.getBuild(player: Player): Model?
+	return buildOf[player]
+end
+
 local function assign(player: Player)
 	if farmOf[player] then
 		return

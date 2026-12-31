@@ -9,15 +9,18 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Types = require(ReplicatedStorage.Shared.Types)
 local PlayerDataController = require(script.Parent.Parent.PlayerDataController)
 local ShopController = require(script.Parent.Parent.ShopController)
+local problemText = require(script.Parent.Parent.problemText)
 local Button = require(script.Parent.Button)
+local CropTabs = require(script.Parent.CropTabs)
 local theme = require(script.Parent.theme)
 
 local e = React.createElement
 
 type TabProps = {
 	data: Types.PlayerDataSnapshot,
-	-- Sends a request, and says why if it failed. Ignored right after another one.
-	request: (name: Remotes.RequestName, onDone: (() -> ())?) -> (),
+	-- Sends a request with the arguments after `onDone`, and says why if it failed.
+	-- Ignored right after another one.
+	request: (name: Remotes.RequestName, onDone: (() -> ())?, ...any) -> (),
 	say: (message: string) -> (),
 }
 
@@ -32,12 +35,6 @@ end
 table.sort(rarities, function(a: Types.Rarity, b: Types.Rarity)
 	return Config.randomEggRarityChance[a] > Config.randomEggRarityChance[b]
 end)
-
-local PROBLEMS: { [string]: string } = {
-	NotEnoughMoney = "เงินไม่พอ",
-	NoEggs = "ยังไม่มีไข่ให้ขาย",
-	RateLimited = "กดเร็วไปนิด ลองใหม่อีกครั้งนะ",
-}
 
 local function Text(props: { text: string, order: number, size: number?, height: number? })
 	return e("TextLabel", {
@@ -127,6 +124,9 @@ end
 local tabs = {
 	{ name = "ขายไข่", component = SellTab },
 	{ name = "ไข่สุ่ม", component = RandomEggTab },
+	{ name = "ขายผัก", component = CropTabs.Vegetables },
+	{ name = "เมล็ด", component = CropTabs.Seeds },
+	{ name = "กระเป๋า", component = CropTabs.Bag },
 }
 
 local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
@@ -146,7 +146,7 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 		end
 	end, { selected })
 
-	local function request(name: Remotes.RequestName, onDone: (() -> ())?)
+	local function request(name: Remotes.RequestName, onDone: (() -> ())?, ...: any)
 		if waiting.current then
 			return
 		end
@@ -154,12 +154,12 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 		task.delay(COOLDOWN_SECONDS, function()
 			waiting.current = false
 		end)
-		local reply = Remotes.invoke(name)
+		local reply = Remotes.invoke(name, ...)
 		if shown.current ~= selected then
 			return
 		end
 		if not reply.ok then
-			setMessage(PROBLEMS[reply.reason or ""] or "ไม่สำเร็จ ลองใหม่อีกครั้งนะ")
+			setMessage(problemText(reply.reason))
 		elseif onDone then
 			onDone()
 		end
@@ -177,7 +177,7 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 			text = tab.name,
 			color = if isSelected then theme.paper else theme.panel,
 			textColor = if isSelected then theme.ink else theme.white,
-			size = UDim2.fromOffset(110, theme.tapSize),
+			size = UDim2.fromOffset(84, theme.tapSize),
 			onPress = function()
 				setSelected(tab.name)
 				setMessage("")
@@ -191,10 +191,10 @@ local function ShopWindow(props: { data: Types.PlayerDataSnapshot })
 		BackgroundColor3 = theme.panel,
 		-- Centered below the money counter. A phone 360 pixels high has 281 for both.
 		Position = UDim2.new(0.5, 0, 0.5, 25),
-		Size = UDim2.new(0.94, 0, 0, 230),
+		Size = UDim2.new(0.94, 0, 1, -51),
 	}, {
 		Corner = e("UICorner", { CornerRadius = UDim.new(0, 18) }),
-		Limit = e("UISizeConstraint", { MaxSize = Vector2.new(460, math.huge) }),
+		Limit = e("UISizeConstraint", { MaxSize = Vector2.new(560, 380) }),
 		Tabs = e("Frame", {
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(8, 6),
